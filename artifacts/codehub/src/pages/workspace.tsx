@@ -6,14 +6,15 @@ import { BottomPanel } from "@/components/panels/BottomPanel";
 import { ChatPanel } from "@/components/panels/ChatPanel";
 import { DatabasePanel } from "@/components/panels/DatabasePanel";
 import { DeployPanel } from "@/components/panels/DeployPanel";
+import { TerminalPanel } from "@/components/panels/TerminalPanel";
 import { useWorkspaceStore } from "@/store/workspace";
 import {
   MessageSquare,
   Database,
-  FileCode2,
   Play,
   FolderTree,
   Code2,
+  Terminal,
 } from "lucide-react";
 
 export default function Workspace() {
@@ -51,6 +52,11 @@ export default function Workspace() {
               <ChatPanel />
             </div>
           )}
+          {activeTab === "terminal" && (
+            <div className="h-full flex flex-col">
+              <TerminalPanel />
+            </div>
+          )}
           {activeTab === "db" && (
             <div className="h-full flex flex-col">
               <DatabasePanel />
@@ -82,7 +88,7 @@ export default function Workspace() {
           />
           <MobileNavBtn
             icon={MessageSquare}
-            label="AI Chat"
+            label="AI"
             isActive={activeTab === "chat"}
             onClick={() => {
               setActiveTab("chat");
@@ -90,8 +96,17 @@ export default function Workspace() {
             }}
           />
           <MobileNavBtn
+            icon={Terminal}
+            label="Terminal"
+            isActive={activeTab === "terminal"}
+            onClick={() => {
+              setActiveTab("terminal");
+              setBottomPanelTab("terminal");
+            }}
+          />
+          <MobileNavBtn
             icon={Database}
-            label="Database"
+            label="DB"
             isActive={activeTab === "db"}
             onClick={() => {
               setActiveTab("db");

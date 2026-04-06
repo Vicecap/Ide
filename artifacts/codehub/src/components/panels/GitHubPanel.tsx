@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useWorkspaceStore } from "@/store/workspace";
-import { useCreateFile, getListFilesQueryKey } from "@workspace/api-client-react";
+import { getListFilesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,8 +65,8 @@ export function GitHubPanel() {
   const [search, setSearch] = useState("");
   const [importingRepo, setImportingRepo] = useState<string | null>(null);
   const [importedRepos, setImportedRepos] = useState<Set<string>>(new Set());
+  const [importErrors, setImportErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
-  const { mutate: createFile } = useCreateFile();
   const queryClient = useQueryClient();
 
   const fetchGitHub = async () => {
@@ -112,21 +112,15 @@ export function GitHubPanel() {
         throw new Error(err.error || "Import failed");
       }
       const files = await res.json() as Array<{ path: string; content: string }>;
-      // Create each file in our virtual FS
-      await Promise.all(
-        files.map((f) =>
-          new Promise<void>((resolve) => {
-            createFile(
-              { data: { path: `/${repo.name}/${f.path}`, type: "file", content: f.content } },
-              { onSuccess: () => resolve(), onError: () => resolve() }
-            );
-          })
-        )
-      );
-      queryClient.invalidateQueries({ queryKey: getListFilesQueryKey() });
+      if (!Array.isArray(files) || files.length === 0) {
+        throw new Error("No files were imported — the repo may be empty or too large.");
+      }
+      // Backend already saved files to DB — just refresh the file list
+      await queryClient.invalidateQueries({ queryKey: getListFilesQueryKey() });
       setImportedRepos((prev) => new Set([...prev, repo.name]));
     } catch (e) {
-      // silent for now
+      const msg = e instanceof Error ? e.message : "Import failed";
+      setImportErrors((prev) => ({ ...prev, [repo.name]: msg }));
     } finally {
       setImportingRepo(null);
     }
@@ -207,6 +201,7 @@ export function GitHubPanel() {
           {filtered.map((repo) => {
             const isImporting = importingRepo === repo.name;
             const isImported = importedRepos.has(repo.name);
+            const importError = importErrors[repo.name];
 
             return (
               <div
@@ -263,6 +258,22 @@ export function GitHubPanel() {
                       <CheckCircle2 className="w-3 h-3 text-green-500" />
                       Imported
                     </Badge>
+                  ) : importError ? (
+                    <div className="flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 text-destructive shrink-0" />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 text-xs gap-1 px-2 border-destructive/50 text-destructive"
+                        onClick={() => {
+                          setImportErrors((p) => { const n = {...p}; delete n[repo.name]; return n; });
+                          importRepo(repo);
+                        }}
+                        disabled={!!importingRepo}
+                      >
+                        Retry
+                      </Button>
+                    </div>
                   ) : (
                     <Button
                       size="sm"
@@ -280,6 +291,9 @@ export function GitHubPanel() {
                     </Button>
                   )}
                 </div>
+                {importError && (
+                  <p className="text-xs text-destructive">{importError}</p>
+                )}
               </div>
             );
           })}

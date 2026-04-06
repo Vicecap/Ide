@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React from "react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { ChatPanel } from "./ChatPanel";
 import { DatabasePanel } from "./DatabasePanel";
 import { DeployPanel } from "./DeployPanel";
+import { TerminalPanel } from "./TerminalPanel";
 import { MessageSquare, Database, Terminal, Play, X, ChevronDown, ChevronUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -17,7 +18,7 @@ export function BottomPanel() {
   ] as const;
 
   return (
-    <div className="flex flex-col border-t border-border bg-card transition-all duration-300 ease-in-out" style={{ height: isBottomPanelOpen ? '320px' : '36px' }}>
+    <div className="flex flex-col border-t border-border bg-card transition-all duration-300 ease-in-out" style={{ height: isBottomPanelOpen ? (bottomPanelTab === 'terminal' ? '420px' : '320px') : '36px' }}>
       <div className="h-9 border-b border-border flex items-center justify-between px-2 shrink-0 bg-muted/30">
         <div className="flex items-center h-full">
           {tabs.map((tab) => {
@@ -74,13 +75,7 @@ export function BottomPanel() {
           >
             {bottomPanelTab === 'chat' && <ChatPanel />}
             {bottomPanelTab === 'db' && <DatabasePanel />}
-            {bottomPanelTab === 'terminal' && (
-              <div className="p-4 font-mono text-sm text-muted-foreground">
-                <div className="text-primary/70">$ codehub start</div>
-                <div>Starting development server...</div>
-                <div className="text-green-500">Ready on http://localhost:5173</div>
-              </div>
-            )}
+            {bottomPanelTab === 'terminal' && <TerminalPanel />}
             {bottomPanelTab === 'deploy' && <DeployPanel />}
           </motion.div>
         )}

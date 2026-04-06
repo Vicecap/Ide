@@ -6,7 +6,7 @@ export interface OpenFile {
 }
 
 export interface WorkspaceState {
-  activeTab: 'file' | 'editor' | 'chat' | 'db' | 'deploy';
+  activeTab: 'file' | 'editor' | 'chat' | 'terminal' | 'db' | 'deploy';
   setActiveTab: (tab: WorkspaceState['activeTab']) => void;
   openFiles: OpenFile[];
   activeFilePath: string | null;
