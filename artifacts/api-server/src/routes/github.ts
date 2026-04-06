@@ -93,6 +93,16 @@ router.post("/github/import", async (req, res) => {
   }
 });
 
+/** Collect all unique ancestor directory paths for a file path like "src/components/Button.tsx" */
+function getAncestorDirs(filePath: string): string[] {
+  const parts = filePath.split("/").filter(Boolean);
+  const dirs: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    dirs.push(parts.slice(0, i).join("/"));
+  }
+  return dirs;
+}
+
 async function processTree(
   tree: Array<{ path: string; type: string; size?: number }>,
   owner: string,
@@ -112,7 +122,27 @@ async function processTree(
 
   const importedFiles: Array<{ path: string; content: string }> = [];
 
-  // Fetch in parallel chunks of 10
+  // Collect all unique directory paths that need to be created
+  const dirsNeeded = new Set<string>();
+  // Always create the repo root directory
+  dirsNeeded.add(repo);
+  for (const item of filteredFiles) {
+    for (const dir of getAncestorDirs(`${repo}/${item.path}`)) {
+      dirsNeeded.add(dir);
+    }
+  }
+
+  // Create directory entries first
+  for (const dir of dirsNeeded) {
+    const vPath = `/${dir}`;
+    const name = dir.split("/").pop() ?? dir;
+    await db
+      .insert(filesTable)
+      .values({ path: vPath, name, type: "directory", content: "" })
+      .onConflictDoUpdate({ target: filesTable.path, set: { updatedAt: new Date() } });
+  }
+
+  // Fetch file contents in parallel chunks of 10
   for (let i = 0; i < filteredFiles.length; i += 10) {
     const chunk = filteredFiles.slice(i, i + 10);
     await Promise.all(
@@ -125,10 +155,12 @@ async function processTree(
           if (!contentRes.ok) return;
           const content = await contentRes.text();
           const vPath = `/${repo}/${item.path}`;
+          const name = item.path.split("/").pop() ?? item.path;
+          const ext = name.includes(".") ? name.split(".").pop() : undefined;
 
           await db
             .insert(filesTable)
-            .values({ path: vPath, name: item.path.split("/").pop() ?? item.path, type: "file", content })
+            .values({ path: vPath, name, type: "file", content, extension: ext })
             .onConflictDoUpdate({ target: filesTable.path, set: { content, updatedAt: new Date() } });
 
           importedFiles.push({ path: item.path, content: content.slice(0, 200) });
