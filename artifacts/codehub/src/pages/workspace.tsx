@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { EditorArea } from "@/components/editor/EditorArea";
@@ -7,7 +7,15 @@ import { useWorkspaceStore } from "@/store/workspace";
 import { MessageSquare, Database, FileCode2, Play } from "lucide-react";
 
 export default function Workspace() {
-  const { activeTab, setActiveTab } = useWorkspaceStore();
+  const { activeTab, setActiveTab, setGithubConnected } = useWorkspaceStore();
+
+  // Check GitHub connection status on startup
+  useEffect(() => {
+    fetch("/api/github/status")
+      .then((r) => r.json())
+      .then((d: { connected: boolean }) => setGithubConnected(d.connected))
+      .catch(() => {});
+  }, [setGithubConnected]);
 
   return (
     <div className="flex flex-col h-screen h-[100dvh] overflow-hidden bg-background text-foreground">

@@ -27,16 +27,20 @@ router.get("/files", async (req, res): Promise<void> => {
   const parsed = ListFilesQueryParams.safeParse(req.query);
   const dirPath = parsed.success && parsed.data.path ? parsed.data.path : "/";
 
-  const normalizedDir = dirPath.endsWith("/") ? dirPath : dirPath + "/";
+  const normalizedDir = dirPath === "/" ? "/" : (dirPath.endsWith("/") ? dirPath : dirPath + "/");
 
   const files = await db
     .select()
     .from(filesTable)
-    .where(like(filesTable.path, `${normalizedDir === "/" ? "" : normalizedDir}%`));
+    .where(like(filesTable.path, `${normalizedDir === "/" ? "/" : normalizedDir}%`));
 
   const filteredFiles = files.filter(f => {
-    const relativePath = f.path.substring(normalizedDir === "/" ? 0 : normalizedDir.length);
-    return !relativePath.includes("/") || (f.type === "directory" && relativePath.split("/").length === 2);
+    // Strip the leading directory prefix to get the relative segment
+    const relativePath = normalizedDir === "/"
+      ? f.path.replace(/^\//, "")           // strip leading "/" for root
+      : f.path.substring(normalizedDir.length); // strip "parent/" prefix
+    // Show only direct children: no "/" in relative path (file) OR exactly one "/" at end (dir)
+    return !relativePath.includes("/") || (f.type === "directory" && relativePath.replace(/\/$/, "").split("/").length === 1);
   });
 
   res.json(ListFilesResponse.parse(
@@ -44,8 +48,8 @@ router.get("/files", async (req, res): Promise<void> => {
       name: f.name,
       path: f.path,
       type: f.type,
-      size: f.size,
-      extension: f.extension,
+      size: f.size ?? 0,
+      extension: f.extension ?? undefined,
       updatedAt: f.updatedAt.toISOString(),
     }))
   ));

@@ -18,8 +18,9 @@ router.get("/models", async (req, res): Promise<void> => {
       res.status(502).json({ error: "Models API unavailable" });
       return;
     }
-    const data = await response.json() as unknown[];
-    const normalized = Array.isArray(data) ? data.map(normalizeModel) : [];
+    const raw = await response.json() as unknown;
+    const data = Array.isArray(raw) ? raw : ((raw as Record<string, unknown>).models as unknown[] ?? []);
+    const normalized = data.map(normalizeModel);
     res.json(ListModelsResponse.parse(normalized));
   } catch (err) {
     req.log.error({ err }, "Failed to fetch models");
@@ -35,8 +36,9 @@ router.get("/models/latest", async (req, res): Promise<void> => {
       res.status(502).json({ error: "Models API unavailable" });
       return;
     }
-    const data = await response.json() as unknown[];
-    const normalized = Array.isArray(data) ? data.map(normalizeModel) : [];
+    const raw = await response.json() as unknown;
+    const data = Array.isArray(raw) ? raw : ((raw as Record<string, unknown>).models as unknown[] ?? []);
+    const normalized = data.map(normalizeModel);
     res.json(ListAllModelsResponse.parse(normalized));
   } catch (err) {
     req.log.error({ err }, "Failed to fetch all models");
@@ -58,8 +60,9 @@ router.get("/models/provider", async (req, res): Promise<void> => {
       res.status(502).json({ error: "Models API unavailable" });
       return;
     }
-    const data = await response.json() as unknown[];
-    const normalized = Array.isArray(data) ? data.map(normalizeModel) : [];
+    const raw = await response.json() as unknown;
+    const data = Array.isArray(raw) ? raw : ((raw as Record<string, unknown>).models as unknown[] ?? []);
+    const normalized = data.map(normalizeModel);
     res.json(ListModelsByProviderResponse.parse(normalized));
   } catch (err) {
     req.log.error({ err }, "Failed to fetch models by provider");
