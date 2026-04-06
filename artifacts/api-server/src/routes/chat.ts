@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, chatSessionsTable, chatMessagesTable } from "@workspace/db";
+import { setModelStatus } from "../lib/modelStatus";
 import {
   SendChatMessageBody,
   SendChatMessageResponse,
@@ -168,42 +169,109 @@ router.post("/chat", async (req, res): Promise<void> => {
     }
   }
 
-  const messages: HistoryMsg[] = [
-    { role: "system", content: systemMsg },
-    ...historyMessages,
-    { role: "user", content: currentUserContent },
-  ];
+  // Build the user turn. Inject the system instruction directly into the first user
+  // message so models that ignore the "system" role still receive the context.
+  const systemPrefix = `[Instructions: ${systemMsg}]\n\n`;
+
+  // For multi-turn, only inject the system prefix on the FIRST user message
+  let finalMessages: HistoryMsg[];
+  if (historyMessages.length > 0) {
+    // Inject system prefix into the oldest user message in history
+    const firstUserIdx = historyMessages.findIndex((m) => m.role === "user");
+    const patchedHistory: HistoryMsg[] = historyMessages.map((m, i) => {
+      if (i === firstUserIdx && typeof m.content === "string") {
+        return { ...m, content: systemPrefix + m.content };
+      }
+      return m;
+    });
+    finalMessages = [
+      { role: "system", content: systemMsg },
+      ...patchedHistory,
+      { role: "user", content: currentUserContent },
+    ];
+  } else {
+    // First message in a new session — inject into current user message
+    const injectedContent: string | ContentPart[] =
+      typeof currentUserContent === "string"
+        ? systemPrefix + currentUserContent
+        : [{ type: "text" as const, text: systemPrefix }, ...currentUserContent];
+    finalMessages = [
+      { role: "system", content: systemMsg },
+      { role: "user", content: injectedContent },
+    ];
+  }
 
   let aiContent = "";
 
   try {
+    const reqBody = JSON.stringify({ model, messages: finalMessages });
+    req.log.info({ model, msgCount: finalMessages.length }, "Sending to external AI");
+
     const chatResponse = await fetch(`${CHAT_API_BASE}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model, messages }),
+      body: reqBody,
     });
 
+    const contentType = chatResponse.headers.get("content-type") ?? "";
+    const rawBody = await chatResponse.text();
+
+    req.log.info(
+      { model, status: chatResponse.status, contentType, preview: rawBody.slice(0, 300) },
+      "External AI response"
+    );
+
     if (!chatResponse.ok) {
-      req.log.warn({ status: chatResponse.status }, "Chat API non-200");
-      aiContent = "I'm sorry, the AI service returned an error. Please try again.";
-    } else {
-      const contentType = chatResponse.headers.get("content-type") ?? "";
-      if (contentType.includes("text/plain") || contentType.includes("text/html")) {
-        // API returns plain text
-        aiContent = (await chatResponse.text()).trim();
-      } else {
+      aiContent = `⚠️ The AI service returned an error (HTTP ${chatResponse.status}). Try a different model.`;
+    } else if (rawBody.trim()) {
+      // Try to parse as JSON, otherwise treat as plain text
+      if (contentType.includes("application/json")) {
         try {
-          const data = await chatResponse.json() as Record<string, unknown>;
-          aiContent = extractContent(data);
+          const data = JSON.parse(rawBody) as Record<string, unknown>;
+          aiContent = extractContent(data) || rawBody.trim();
         } catch {
-          // Fallback: try reading as text
-          aiContent = (await chatResponse.text()).trim() || "No response received.";
+          aiContent = rawBody.trim();
         }
+      } else {
+        aiContent = rawBody.trim();
       }
+
+      // Detect the external API's "silent fail":
+      // When a model is unknown or unavailable, the API silently returns one of these
+      // exact hardcoded strings (same byte-for-byte every single time) rather than an error.
+      // Real working models return variations (double spaces, different wording, more content).
+      const HARDCODED_FALLBACKS = new Set([
+        "Hello! How can I assist you today?",
+        "Hello! How can I help you today?",
+        "Hi there! How are you doing today? Is there anything I can help you with?",
+        "Hello! How may I assist you today?",
+        "Hello there! How can I help you today?",
+      ]);
+      const isGenericGreeting = HARDCODED_FALLBACKS.has(aiContent.trim());
+
+      // Also detect known API error strings
+      const isApiError =
+        aiContent.includes("Provider returned error") ||
+        aiContent.includes("is not a valid model ID") ||
+        aiContent.includes("No endpoints found") ||
+        aiContent.includes("is ambiguous") ||
+        aiContent.includes("requires more credits");
+
+      if (isGenericGreeting || isApiError) {
+        req.log.warn({ model, response: aiContent }, "Model unavailable — got generic/error response");
+        setModelStatus(model, "fail");
+        aiContent = isApiError
+          ? `[MODEL_ERROR] ${aiContent.split(".")[0]}. Please choose a different model.`
+          : `[MODEL_ERROR] The model "${model}" is currently unavailable or not recognised by the AI service. Please select a working model from the dropdown.`;
+      } else {
+        setModelStatus(model, "ok");
+      }
+    } else {
+      aiContent = "⚠️ The model returned an empty response. Try rephrasing your message or choosing a different model.";
     }
   } catch (err) {
     req.log.error({ err }, "Chat API request failed");
-    aiContent = "I'm sorry, I couldn't connect to the AI service. Please check your connection.";
+    aiContent = "⚠️ Could not reach the AI service. Please check your connection and try again.";
   }
 
   if (dbSessionId) {

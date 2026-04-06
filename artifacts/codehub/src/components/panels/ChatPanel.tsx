@@ -9,7 +9,7 @@ import {
   getGetChatSessionQueryKey,
   getListChatSessionsQueryKey,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
@@ -49,6 +49,17 @@ function MediaPreview({ media, onRemove }: { media: AttachedMedia; onRemove: () 
 }
 
 function MessageContent({ content }: { content: string }) {
+  // Handle model error sentinel
+  if (content.startsWith("[MODEL_ERROR]")) {
+    const msg = content.slice("[MODEL_ERROR]".length).trim();
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-300 text-xs">
+        <span className="text-base leading-none mt-0.5">⚠️</span>
+        <span>{msg}</span>
+      </div>
+    );
+  }
+
   // Detect and render code blocks
   const parts = content.split(/(```[\s\S]*?```)/g);
   return (
@@ -80,6 +91,17 @@ export function ChatPanel() {
 
   const { data: sessions } = useListChatSessions();
   const { data: models } = useListModels();
+
+  // Live model health status — updated server-side as users chat
+  const { data: modelStatuses, refetch: refetchStatuses } = useQuery<Record<string, "ok" | "fail" | "unknown">>({
+    queryKey: ["model-statuses"],
+    queryFn: async () => {
+      const r = await fetch("/api/models/status");
+      return r.json() as Promise<Record<string, "ok" | "fail" | "unknown">>;
+    },
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
   const { data: currentSession } = useGetChatSession(
     activeChatSessionId || "",
     { query: { enabled: !!activeChatSessionId, queryKey: getGetChatSessionQueryKey(activeChatSessionId || "") } }
@@ -182,6 +204,8 @@ export function ChatPanel() {
               queryClient.invalidateQueries({ queryKey: getGetChatSessionQueryKey(response.sessionId) });
               queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() });
             }
+            // Refresh model health after response so statuses update in real-time
+            void refetchStatuses();
           },
           onError: () => {
             toast({ title: "Error", description: "Failed to send message", variant: "destructive" });
@@ -249,16 +273,28 @@ export function ChatPanel() {
                 {Object.entries(modelsByProvider).map(([provider, provModels]) => (
                   <SelectGroup key={provider}>
                     <SelectLabel className="text-xs">{provider}</SelectLabel>
-                    {provModels.map((m) => (
-                      <SelectItem key={m.id} value={m.id} className="text-xs">
-                        <span className="flex items-center gap-1.5">
-                          {m.name}
-                          {(m as { vision?: boolean }).vision && (
-                            <ImageIcon className="w-2.5 h-2.5 text-primary/60" />
-                          )}
-                        </span>
-                      </SelectItem>
-                    ))}
+                    {provModels.map((m) => {
+                      const status = modelStatuses?.[m.id];
+                      return (
+                        <SelectItem key={m.id} value={m.id} className="text-xs">
+                          <span className="flex items-center gap-1.5">
+                            {status === "ok" && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-green-400 shrink-0" title="Working" />
+                            )}
+                            {status === "fail" && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" title="Unavailable" />
+                            )}
+                            {!status && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/30 shrink-0" title="Untested" />
+                            )}
+                            {m.name}
+                            {(m as { vision?: boolean }).vision && (
+                              <ImageIcon className="w-2.5 h-2.5 text-primary/60" />
+                            )}
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
                   </SelectGroup>
                 ))}
               </SelectContent>

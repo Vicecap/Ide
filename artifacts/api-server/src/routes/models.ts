@@ -5,6 +5,7 @@ import {
   ListModelsByProviderQueryParams,
   ListModelsByProviderResponse,
 } from "@workspace/api-zod";
+import { getAllStatuses } from "../lib/modelStatus";
 
 const router: IRouter = Router();
 
@@ -68,6 +69,10 @@ router.get("/models/provider", async (req, res): Promise<void> => {
     req.log.error({ err }, "Failed to fetch models by provider");
     res.status(502).json({ error: "Failed to fetch models" });
   }
+});
+
+router.get("/models/status", (_req, res): void => {
+  res.json(getAllStatuses());
 });
 
 function normalizeModel(model: unknown): Record<string, unknown> {
