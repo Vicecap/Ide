@@ -138,7 +138,7 @@ router.post("/chat", async (req, res): Promise<void> => {
     | { type: "text"; text: string }
     | { type: "image_url"; image_url: { url: string } };
 
-  const userMsgContent: string | ContentPart[] = images?.length
+  const currentUserContent: string | ContentPart[] = images?.length
     ? [
         { type: "text" as const, text: message },
         ...images.map((url) => ({
@@ -148,19 +148,39 @@ router.post("/chat", async (req, res): Promise<void> => {
       ]
     : message;
 
+  // Load conversation history so the AI has full context
+  type HistoryMsg = { role: "user" | "assistant" | "system"; content: string | ContentPart[] };
+  const historyMessages: HistoryMsg[] = [];
+
+  if (dbSessionId) {
+    const prevMessages = await db
+      .select()
+      .from(chatMessagesTable)
+      .where(eq(chatMessagesTable.sessionId, dbSessionId))
+      .orderBy(chatMessagesTable.createdAt);
+
+    // Include all messages except the one we just inserted
+    for (let i = 0; i < prevMessages.length - 1; i++) {
+      const m = prevMessages[i];
+      if (m.role === "user" || m.role === "assistant") {
+        historyMessages.push({ role: m.role, content: m.content });
+      }
+    }
+  }
+
+  const messages: HistoryMsg[] = [
+    { role: "system", content: systemMsg },
+    ...historyMessages,
+    { role: "user", content: currentUserContent },
+  ];
+
   let aiContent = "";
 
   try {
     const chatResponse = await fetch(`${CHAT_API_BASE}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: systemMsg },
-          { role: "user", content: userMsgContent },
-        ],
-      }),
+      body: JSON.stringify({ model, messages }),
     });
 
     if (!chatResponse.ok) {
