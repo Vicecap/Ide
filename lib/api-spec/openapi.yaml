@@ -3,20 +3,29 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: CodeHub API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: chat
+    description: AI Chat operations
+  - name: models
+    description: AI Model listing
+  - name: files
+    description: File management
+  - name: database
+    description: Database explorer
+  - name: deploy
+    description: Deployment operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +33,297 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /models:
+    get:
+      operationId: listModels
+      tags: [models]
+      summary: List clean usable models
+      responses:
+        "200":
+          description: Models list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AIModel"
+
+  /models/latest:
+    get:
+      operationId: listAllModels
+      tags: [models]
+      summary: List all 185+ models
+      responses:
+        "200":
+          description: Full models list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AIModel"
+
+  /models/provider:
+    get:
+      operationId: listModelsByProvider
+      tags: [models]
+      summary: Filter models by provider
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Filtered models
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AIModel"
+
+  /chat:
+    post:
+      operationId: sendChatMessage
+      tags: [chat]
+      summary: Send a chat message to AI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: AI response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+
+  /chat/sessions:
+    get:
+      operationId: listChatSessions
+      tags: [chat]
+      summary: List all chat sessions
+      responses:
+        "200":
+          description: Sessions list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatSession"
+    post:
+      operationId: createChatSession
+      tags: [chat]
+      summary: Create new chat session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChatSessionBody"
+      responses:
+        "201":
+          description: Created session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatSession"
+
+  /chat/sessions/{sessionId}:
+    get:
+      operationId: getChatSession
+      tags: [chat]
+      summary: Get chat session with messages
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Session with messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatSessionWithMessages"
+    delete:
+      operationId: deleteChatSession
+      tags: [chat]
+      summary: Delete chat session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /files:
+    get:
+      operationId: listFiles
+      tags: [files]
+      summary: List files in a directory
+      parameters:
+        - name: path
+          in: query
+          required: false
+          schema:
+            type: string
+            default: "/"
+      responses:
+        "200":
+          description: File listing
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FileEntry"
+    post:
+      operationId: createFile
+      tags: [files]
+      summary: Create a new file or directory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFileBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileEntry"
+
+  /files/content:
+    get:
+      operationId: getFileContent
+      tags: [files]
+      summary: Get file content
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileContent"
+    put:
+      operationId: saveFileContent
+      tags: [files]
+      summary: Save file content
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveFileContentBody"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileContent"
+
+  /database/tables:
+    get:
+      operationId: listTables
+      tags: [database]
+      summary: List all database tables
+      responses:
+        "200":
+          description: Tables list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TableInfo"
+
+  /database/query:
+    post:
+      operationId: executeQuery
+      tags: [database]
+      summary: Execute a SQL query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Query results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QueryResult"
+
+  /database/schema/{table}:
+    get:
+      operationId: getTableSchema
+      tags: [database]
+      summary: Get table schema
+      parameters:
+        - name: table
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Table schema
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableSchema"
+
+  /deploy/status:
+    get:
+      operationId: getDeployStatus
+      tags: [deploy]
+      summary: Get current deployment status
+      responses:
+        "200":
+          description: Deploy status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployStatus"
+
+  /deploy/history:
+    get:
+      operationId: getDeployHistory
+      tags: [deploy]
+      summary: Get deployment history
+      responses:
+        "200":
+          description: Deployment history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeployRecord"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +331,261 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    AIModel:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider:
+          type: string
+        description:
+          type: string
+        contextLength:
+          type: number
+        isLatest:
+          type: boolean
+      required: [id, name, provider]
+
+    ChatRequest:
+      type: object
+      properties:
+        sessionId:
+          type: string
+        model:
+          type: string
+        message:
+          type: string
+        systemPrompt:
+          type: string
+        codeContext:
+          type: string
+      required: [model, message]
+
+    ChatResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        sessionId:
+          type: string
+        content:
+          type: string
+        model:
+          type: string
+        tokens:
+          type: number
+        createdAt:
+          type: string
+      required: [id, content, model, createdAt]
+
+    ChatSession:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        model:
+          type: string
+        messageCount:
+          type: number
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required: [id, title, model, createdAt, updatedAt]
+
+    CreateChatSessionBody:
+      type: object
+      properties:
+        title:
+          type: string
+        model:
+          type: string
+      required: [title, model]
+
+    ChatSessionWithMessages:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        model:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required: [id, title, model, messages, createdAt, updatedAt]
+
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant, system]
+        content:
+          type: string
+        createdAt:
+          type: string
+      required: [id, role, content, createdAt]
+
+    FileEntry:
+      type: object
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        type:
+          type: string
+          enum: [file, directory]
+        size:
+          type: number
+        extension:
+          type: string
+        updatedAt:
+          type: string
+      required: [name, path, type]
+
+    CreateFileBody:
+      type: object
+      properties:
+        path:
+          type: string
+        type:
+          type: string
+          enum: [file, directory]
+        content:
+          type: string
+      required: [path, type]
+
+    FileContent:
+      type: object
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+        language:
+          type: string
+        size:
+          type: number
+      required: [path, content]
+
+    SaveFileContentBody:
+      type: object
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+      required: [path, content]
+
+    TableInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        rowCount:
+          type: number
+        sizeBytes:
+          type: number
+      required: [name]
+
+    QueryRequest:
+      type: object
+      properties:
+        sql:
+          type: string
+        limit:
+          type: number
+      required: [sql]
+
+    QueryResult:
+      type: object
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        rowCount:
+          type: number
+        executionTimeMs:
+          type: number
+        error:
+          type: string
+      required: [columns, rows, rowCount]
+
+    TableSchema:
+      type: object
+      properties:
+        tableName:
+          type: string
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/ColumnInfo"
+      required: [tableName, columns]
+
+    ColumnInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        nullable:
+          type: boolean
+        isPrimary:
+          type: boolean
+        defaultValue:
+          type: string
+      required: [name, type, nullable]
+
+    DeployStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [idle, building, deploying, live, failed]
+        url:
+          type: string
+        lastDeployedAt:
+          type: string
+        buildLogs:
+          type: array
+          items:
+            type: string
+      required: [status]
+
+    DeployRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        url:
+          type: string
+        deployedAt:
+          type: string
+        duration:
+          type: number
+      required: [id, status, deployedAt]
