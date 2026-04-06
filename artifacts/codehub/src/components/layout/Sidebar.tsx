@@ -5,11 +5,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronRight, ChevronDown, File, Folder, Plus, FileText, Search, Github, FolderTree, Sparkles } from "lucide-react";
+import { ChevronRight, ChevronDown, File, Folder, Plus, FileText, Search, Github, FolderTree, Sparkles, Server } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AiDropdown } from "@/components/AiDropdown";
 import { GitHubPanel } from "@/components/panels/GitHubPanel";
+import { VpsBrowser } from "@/components/panels/VpsBrowser";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 function getFileIcon(name: string) {
@@ -101,7 +102,7 @@ export function Sidebar() {
   const { data: files } = useListFiles();
   const { mutate: createFile, isPending } = useCreateFile();
   const queryClient = useQueryClient();
-  const { sidebarTab, setSidebarTab, aiFileContext, aiFileContextPath, githubConnected } = useWorkspaceStore();
+  const { sidebarTab, setSidebarTab, aiFileContext, aiFileContextPath, githubConnected, vpsConnected } = useWorkspaceStore();
   const [isCreating, setIsCreating] = useState(false);
   const [newFileName, setNewFileName] = useState("");
   const [newFileType, setNewFileType] = useState<"file" | "directory">("file");
@@ -134,8 +135,8 @@ export function Sidebar() {
               className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "explorer" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
               onClick={() => setSidebarTab("explorer")}
             >
-              <FolderTree className="w-4 h-4" />
-              <span>Explorer</span>
+              <FolderTree className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Explorer</span>
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-xs">File Explorer</TooltipContent>
@@ -146,12 +147,25 @@ export function Sidebar() {
               className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "github" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
               onClick={() => setSidebarTab("github")}
             >
-              <Github className="w-4 h-4" />
-              <span>GitHub</span>
+              <Github className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">GitHub</span>
               {githubConnected && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-xs">GitHub Repositories</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "vps" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              onClick={() => setSidebarTab("vps")}
+            >
+              <Server className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">VPS</span>
+              {vpsConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">VPS File Browser</TooltipContent>
         </Tooltip>
       </div>
 
@@ -235,8 +249,10 @@ export function Sidebar() {
             </div>
           </ScrollArea>
         </>
-      ) : (
+      ) : sidebarTab === "github" ? (
         <GitHubPanel />
+      ) : (
+        <VpsBrowser />
       )}
     </div>
   );

@@ -2,13 +2,18 @@ import { spawn } from "child_process";
 import type { WebSocket } from "ws";
 import type { IncomingMessage } from "http";
 
-const MSG_TYPE = {
+const MSG = {
   DATA: "data",
   RESIZE: "resize",
   SSH_CONNECT: "ssh_connect",
   SSH_DISCONNECT: "ssh_disconnect",
   STATUS: "status",
   ERROR: "error",
+  VPS_FILES: "vps_files",
+  VPS_READ_FILE: "vps_read_file",
+  VPS_FILE_CONTENT: "vps_file_content",
+  VPS_WRITE_FILE: "vps_write_file",
+  VPS_WRITE_DONE: "vps_write_done",
 } as const;
 
 interface WsMessage {
@@ -21,68 +26,113 @@ interface WsMessage {
   username?: string;
   password?: string;
   privateKey?: string;
+  path?: string;
+  content?: string;
 }
 
-function sendStatus(ws: WebSocket, message: string) {
-  if (ws.readyState === 1) {
-    ws.send(JSON.stringify({ type: MSG_TYPE.STATUS, data: message }));
-  }
+function send(ws: WebSocket, payload: object) {
+  if (ws.readyState === 1) ws.send(JSON.stringify(payload));
 }
-
-function sendData(ws: WebSocket, data: string) {
-  if (ws.readyState === 1) {
-    ws.send(JSON.stringify({ type: MSG_TYPE.DATA, data }));
-  }
-}
-
-function sendError(ws: WebSocket, message: string) {
-  if (ws.readyState === 1) {
-    ws.send(JSON.stringify({ type: MSG_TYPE.ERROR, data: message }));
-  }
-}
+const sendData = (ws: WebSocket, data: string) => send(ws, { type: MSG.DATA, data });
+const sendStatus = (ws: WebSocket, data: string) => send(ws, { type: MSG.STATUS, data });
+const sendError = (ws: WebSocket, data: string) => send(ws, { type: MSG.ERROR, data });
 
 function spawnLocalShell(ws: WebSocket) {
-  sendStatus(ws, "\r\n\x1b[32m✓ Connected to shell\x1b[0m\r\n");
-
+  sendStatus(ws, "\r\n\x1b[32m✓ Local shell ready\x1b[0m\r\n");
   const shell = spawn("bash", ["--login"], {
     env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
     stdio: ["pipe", "pipe", "pipe"],
   });
-
-  shell.stdout.on("data", (chunk: Buffer) => {
-    sendData(ws, chunk.toString("utf8"));
-  });
-  shell.stderr.on("data", (chunk: Buffer) => {
-    sendData(ws, chunk.toString("utf8"));
-  });
-
+  shell.stdout.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));
+  shell.stderr.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));
   shell.on("exit", (code) => {
-    sendStatus(ws, `\r\n\x1b[33mShell exited (code ${code ?? 0})\x1b[0m\r\n`);
+    sendStatus(ws, `\r\n\x1b[33mShell exited (${code ?? 0})\x1b[0m\r\n`);
     ws.close();
   });
   shell.on("error", (err) => {
     sendError(ws, `Shell error: ${err.message}`);
     ws.close();
   });
-
   return shell;
 }
 
-export function handleTerminalWs(
-  ws: WebSocket,
-  req: IncomingMessage
+/** Run a command via SSH exec and return stdout as string */
+async function sshExec(
+  sshClient: import("ssh2").Client,
+  cmd: string,
+  maxBytes = 2_000_000
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    sshClient.exec(cmd, (err, stream) => {
+      if (err) return reject(err);
+      const chunks: Buffer[] = [];
+      let total = 0;
+      stream.on("data", (chunk: Buffer) => {
+        total += chunk.length;
+        if (total < maxBytes) chunks.push(chunk);
+      });
+      stream.stderr.on("data", () => {});
+      stream.on("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      stream.on("error", reject);
+    });
+  });
+}
+
+async function listVpsFiles(
+  sshClient: import("ssh2").Client,
+  ws: WebSocket
 ) {
+  try {
+    // List common project dirs
+    const raw = await sshExec(
+      sshClient,
+      "find /root /home /var/www /opt /srv 2>/dev/null -maxdepth 6 \\( -type f -o -type d \\) | sort | head -2000",
+      1_000_000
+    );
+    const lines = raw.trim().split("\n").filter(Boolean);
+
+    interface VpsFile { path: string; name: string; isDir: boolean }
+    const files: VpsFile[] = [];
+
+    for (const line of lines) {
+      const name = line.split("/").pop() || line;
+      // Determine if directory heuristically — we check if path ends with / or no extension
+      // Actually we need to know. Let's use a separate find for dirs.
+      files.push({ path: line, name, isDir: false });
+    }
+
+    // Also get dirs
+    const dirsRaw = await sshExec(
+      sshClient,
+      "find /root /home /var/www /opt /srv 2>/dev/null -maxdepth 6 -type d | sort | head -500",
+      500_000
+    );
+    const dirs = new Set(dirsRaw.trim().split("\n").filter(Boolean));
+
+    const finalFiles: VpsFile[] = files.map((f) => ({
+      ...f,
+      isDir: dirs.has(f.path),
+    }));
+
+    send(ws, { type: MSG.VPS_FILES, files: finalFiles });
+  } catch (err) {
+    sendError(ws, `Failed to list VPS files: ${String(err)}`);
+  }
+}
+
+export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
   let sshClient: import("ssh2").Client | null = null;
   let sshStream: import("ssh2").ClientChannel | null = null;
   let shellProc: ReturnType<typeof spawn> | null = null;
   let cols = 80;
   let rows = 24;
 
+  // Welcome banner
   sendStatus(ws, "\x1b[?25h\x1b[2J\x1b[H");
-  sendStatus(ws, "\x1b[1;35m╔════════════════════════════════════╗\x1b[0m\r\n");
-  sendStatus(ws, "\x1b[1;35m║  \x1b[1;37mCodeHub Terminal\x1b[1;35m                  ║\x1b[0m\r\n");
-  sendStatus(ws, "\x1b[1;35m║  \x1b[0;90mLocal shell • SSH to VPS via AI\x1b[1;35m   ║\x1b[0m\r\n");
-  sendStatus(ws, "\x1b[1;35m╚════════════════════════════════════╝\x1b[0m\r\n\r\n");
+  sendStatus(ws, "\x1b[1;35m╔══════════════════════════════════════╗\x1b[0m\r\n");
+  sendStatus(ws, "\x1b[1;35m║  \x1b[1;37mCodeHub Terminal\x1b[1;35m                    ║\x1b[0m\r\n");
+  sendStatus(ws, "\x1b[1;35m║  \x1b[0;90mLocal bash • SSH to VPS\x1b[1;35m             ║\x1b[0m\r\n");
+  sendStatus(ws, "\x1b[1;35m╚══════════════════════════════════════╝\x1b[0m\r\n\r\n");
 
   shellProc = spawnLocalShell(ws);
 
@@ -90,105 +140,111 @@ export function handleTerminalWs(
     try {
       const msg: WsMessage = JSON.parse(raw.toString());
 
-      if (msg.type === MSG_TYPE.DATA) {
+      // ── Terminal I/O ──────────────────────────────────────────────────────
+      if (msg.type === MSG.DATA) {
         const input = msg.data ?? "";
-        if (sshStream) {
-          sshStream.write(input);
-        } else if (shellProc?.stdin) {
-          shellProc.stdin.write(input);
-        }
+        if (sshStream) sshStream.write(input);
+        else shellProc?.stdin?.write(input);
       }
 
-      if (msg.type === MSG_TYPE.RESIZE) {
+      if (msg.type === MSG.RESIZE) {
         cols = msg.cols ?? cols;
         rows = msg.rows ?? rows;
-        if (sshStream) {
-          (sshStream as import("ssh2").ClientChannel).setWindow(rows, cols, 0, 0);
-        }
+        if (sshStream) (sshStream as import("ssh2").ClientChannel).setWindow(rows, cols, 0, 0);
       }
 
-      if (msg.type === MSG_TYPE.SSH_CONNECT) {
-        const { host, port: sshPort = 22, username = "root", password, privateKey } = msg;
-        if (!host) {
-          sendError(ws, "Host is required for SSH connection");
-          return;
-        }
+      // ── SSH connect ───────────────────────────────────────────────────────
+      if (msg.type === MSG.SSH_CONNECT) {
+        const { host, port: p = 22, username = "root", password, privateKey } = msg;
+        if (!host) { sendError(ws, "Host required"); return; }
 
-        // Kill local shell while SSH is active
-        if (shellProc) {
-          shellProc.kill();
-          shellProc = null;
-        }
+        shellProc?.kill();
+        shellProc = null;
 
-        sendStatus(ws, `\r\n\x1b[36mConnecting to ${username}@${host}:${sshPort}...\x1b[0m\r\n`);
+        sendStatus(ws, `\r\n\x1b[36mConnecting ${username}@${host}:${p}…\x1b[0m\r\n`);
 
         import("ssh2").then(({ Client }) => {
           sshClient = new Client();
 
-          sshClient.on("ready", () => {
+          sshClient.on("ready", async () => {
             sendStatus(ws, `\x1b[32m✓ SSH connected to ${host}\x1b[0m\r\n\r\n`);
+
+            // Start interactive shell
             sshClient!.shell({ term: "xterm-256color", rows, cols }, (err, stream) => {
-              if (err) {
-                sendError(ws, `Shell error: ${err.message}`);
-                return;
-              }
+              if (err) { sendError(ws, `Shell error: ${err.message}`); return; }
               sshStream = stream;
-              stream.on("data", (chunk: Buffer) => sendData(ws, chunk.toString("utf8")));
-              stream.stderr.on("data", (chunk: Buffer) => sendData(ws, chunk.toString("utf8")));
+              stream.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));
+              stream.stderr.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));
               stream.on("close", () => {
                 sendStatus(ws, "\r\n\x1b[33mSSH session closed\x1b[0m\r\n");
                 sshStream = null;
                 sshClient?.end();
                 sshClient = null;
-                // Restart local shell
                 shellProc = spawnLocalShell(ws);
               });
             });
+
+            // List VPS files asynchronously (don't block the shell)
+            await listVpsFiles(sshClient!, ws);
           });
 
           sshClient.on("error", (err) => {
             sendError(ws, `\x1b[31mSSH error: ${err.message}\x1b[0m`);
-            sshClient = null;
-            sshStream = null;
+            sshClient = null; sshStream = null;
             shellProc = spawnLocalShell(ws);
           });
 
-          const connectConfig: import("ssh2").ConnectConfig = {
-            host,
-            port: sshPort,
-            username,
-            readyTimeout: 15000,
+          const cfg: import("ssh2").ConnectConfig = {
+            host, port: p, username, readyTimeout: 15000,
           };
+          if (privateKey) cfg.privateKey = privateKey;
+          else if (password) cfg.password = password;
 
-          if (privateKey) {
-            connectConfig.privateKey = privateKey;
-          } else if (password) {
-            connectConfig.password = password;
-          }
-
-          sshClient.connect(connectConfig);
+          sshClient.connect(cfg);
         });
       }
 
-      if (msg.type === MSG_TYPE.SSH_DISCONNECT) {
+      // ── SSH disconnect ────────────────────────────────────────────────────
+      if (msg.type === MSG.SSH_DISCONNECT) {
         sshStream = null;
         sshClient?.end();
         sshClient = null;
         shellProc = spawnLocalShell(ws);
+      }
+
+      // ── VPS: read a file ──────────────────────────────────────────────────
+      if (msg.type === MSG.VPS_READ_FILE && sshClient) {
+        const filePath = msg.path;
+        if (!filePath) return;
+        sshExec(sshClient, `cat ${JSON.stringify(filePath)}`, 2_000_000)
+          .then((content) => {
+            send(ws, { type: MSG.VPS_FILE_CONTENT, path: filePath, content });
+          })
+          .catch((err) => {
+            sendError(ws, `Read error: ${String(err)}`);
+          });
+      }
+
+      // ── VPS: write a file ─────────────────────────────────────────────────
+      if (msg.type === MSG.VPS_WRITE_FILE && sshClient) {
+        const { path: filePath, content } = msg;
+        if (!filePath || content === undefined) return;
+        // Escape for heredoc — replace any occurrence of END in content
+        const boundary = `CODEHUB_EOF_${Date.now()}`;
+        const cmd = `cat > ${JSON.stringify(filePath)} << '${boundary}'\n${content}\n${boundary}`;
+        sshExec(sshClient, cmd)
+          .then(() => {
+            send(ws, { type: MSG.VPS_WRITE_DONE, path: filePath });
+          })
+          .catch((err) => {
+            sendError(ws, `Write error: ${String(err)}`);
+          });
       }
     } catch {
       // ignore parse errors
     }
   });
 
-  ws.on("close", () => {
-    shellProc?.kill();
-    sshStream?.end();
-    sshClient?.end();
-  });
-
-  ws.on("error", () => {
-    shellProc?.kill();
-    sshClient?.end();
-  });
+  ws.on("close", () => { shellProc?.kill(); sshStream?.end(); sshClient?.end(); });
+  ws.on("error", () => { shellProc?.kill(); sshClient?.end(); });
 }

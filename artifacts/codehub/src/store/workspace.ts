@@ -3,6 +3,14 @@ import { create } from 'zustand';
 export interface OpenFile {
   path: string;
   isDirty?: boolean;
+  isVps?: boolean;
+}
+
+export interface VpsFile {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size?: number;
 }
 
 export interface WorkspaceState {
@@ -10,7 +18,7 @@ export interface WorkspaceState {
   setActiveTab: (tab: WorkspaceState['activeTab']) => void;
   openFiles: OpenFile[];
   activeFilePath: string | null;
-  openFile: (path: string) => void;
+  openFile: (path: string, isVps?: boolean) => void;
   closeFile: (path: string) => void;
   setFileDirty: (path: string, isDirty: boolean) => void;
   bottomPanelTab: 'chat' | 'db' | 'terminal' | 'deploy';
@@ -26,8 +34,8 @@ export interface WorkspaceState {
   // GitHub state
   githubConnected: boolean;
   setGithubConnected: (v: boolean) => void;
-  sidebarTab: 'explorer' | 'github';
-  setSidebarTab: (tab: 'explorer' | 'github') => void;
+  sidebarTab: 'explorer' | 'github' | 'vps';
+  setSidebarTab: (tab: 'explorer' | 'github' | 'vps') => void;
   // AI context — current file content passed to chat
   aiFileContext: string | null;
   aiFileContextPath: string | null;
@@ -36,19 +44,31 @@ export interface WorkspaceState {
   showInlineAi: boolean;
   inlineAiSelection: string | null;
   setInlineAi: (show: boolean, selection?: string | null) => void;
+  // VPS state
+  vpsConnected: boolean;
+  vpsHost: string | null;
+  vpsFiles: VpsFile[];
+  vpsFileContents: Record<string, string>;
+  vpsSendMessage: ((msg: object) => void) | null;
+  setVpsConnected: (connected: boolean, host?: string | null) => void;
+  setVpsFiles: (files: VpsFile[]) => void;
+  setVpsFileContent: (path: string, content: string) => void;
+  setVpsSendMessage: (fn: ((msg: object) => void) | null) => void;
+  requestVpsFile: (path: string) => void;
+  saveVpsFile: (path: string, content: string) => void;
 }
 
-export const useWorkspaceStore = create<WorkspaceState>((set) => ({
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   activeTab: 'editor',
   setActiveTab: (tab) => set({ activeTab: tab }),
   openFiles: [],
   activeFilePath: null,
-  openFile: (path) => set((state) => {
+  openFile: (path, isVps = false) => set((state) => {
     if (state.openFiles.find(f => f.path === path)) {
       return { activeFilePath: path };
     }
     return {
-      openFiles: [...state.openFiles, { path }],
+      openFiles: [...state.openFiles, { path, isVps }],
       activeFilePath: path,
     };
   }),
@@ -82,4 +102,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   showInlineAi: false,
   inlineAiSelection: null,
   setInlineAi: (show, selection = null) => set({ showInlineAi: show, inlineAiSelection: selection }),
+  // VPS
+  vpsConnected: false,
+  vpsHost: null,
+  vpsFiles: [],
+  vpsFileContents: {},
+  vpsSendMessage: null,
+  setVpsConnected: (connected, host = null) => set({ vpsConnected: connected, vpsHost: host }),
+  setVpsFiles: (files) => set({ vpsFiles: files }),
+  setVpsFileContent: (path, content) => set((state) => ({
+    vpsFileContents: { ...state.vpsFileContents, [path]: content }
+  })),
+  setVpsSendMessage: (fn) => set({ vpsSendMessage: fn }),
+  requestVpsFile: (path) => {
+    const { vpsSendMessage } = get();
+    vpsSendMessage?.({ type: 'vps_read_file', path });
+  },
+  saveVpsFile: (path, content) => {
+    const { vpsSendMessage } = get();
+    vpsSendMessage?.({ type: 'vps_write_file', path, content });
+  },
 }));

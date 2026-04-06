@@ -68,6 +68,7 @@ export const SendChatMessageBody = zod.object({
   message: zod.string(),
   systemPrompt: zod.string().optional(),
   codeContext: zod.string().optional(),
+  images: zod.array(zod.string()).optional(),
 });
 
 export const SendChatMessageResponse = zod.object({

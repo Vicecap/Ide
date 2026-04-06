@@ -115,15 +115,16 @@ router.post("/chat", async (req, res): Promise<void> => {
     return;
   }
 
-  const { model, message, sessionId, systemPrompt, codeContext } = parsed.data;
+  const { model, message, sessionId, systemPrompt, codeContext, images } = parsed.data;
 
   let dbSessionId: number | null = null;
+  const userContent = message + (images?.length ? ` [${images.length} image(s) attached]` : "");
 
   if (sessionId) {
     dbSessionId = parseInt(sessionId, 10);
     await db
       .insert(chatMessagesTable)
-      .values({ sessionId: dbSessionId, role: "user", content: message });
+      .values({ sessionId: dbSessionId, role: "user", content: userContent });
   }
 
   const systemMsg = systemPrompt
@@ -131,6 +132,21 @@ router.post("/chat", async (req, res): Promise<void> => {
     : codeContext
     ? `You are an expert coding assistant. The user is working with this code:\n\`\`\`\n${codeContext}\n\`\`\``
     : "You are an expert coding assistant. Help the user write, debug, and understand code.";
+
+  // Build user content — support vision models with images
+  type ContentPart =
+    | { type: "text"; text: string }
+    | { type: "image_url"; image_url: { url: string } };
+
+  const userMsgContent: string | ContentPart[] = images?.length
+    ? [
+        { type: "text" as const, text: message },
+        ...images.map((url) => ({
+          type: "image_url" as const,
+          image_url: { url },
+        })),
+      ]
+    : message;
 
   let aiContent = "";
 
@@ -142,7 +158,7 @@ router.post("/chat", async (req, res): Promise<void> => {
         model,
         messages: [
           { role: "system", content: systemMsg },
-          { role: "user", content: message },
+          { role: "user", content: userMsgContent },
         ],
       }),
     });

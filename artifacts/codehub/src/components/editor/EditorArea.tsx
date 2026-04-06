@@ -3,7 +3,7 @@ import Editor from "@monaco-editor/react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText } from "lucide-react";
+import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server } from "lucide-react";
 import { useTheme } from "@/App";
 import { Button } from "@/components/ui/button";
 import { AiDropdown } from "@/components/AiDropdown";
@@ -28,31 +28,51 @@ function getLanguage(path: string | null): string {
 }
 
 export function EditorArea() {
-  const { openFiles, activeFilePath, closeFile, openFile, setFileDirty, setAiFileContext } = useWorkspaceStore();
+  const { openFiles, activeFilePath, closeFile, openFile, setFileDirty, setAiFileContext, vpsFileContents, saveVpsFile } = useWorkspaceStore();
   const { theme } = useTheme();
   const queryClient = useQueryClient();
   const editorRef = useRef<unknown>(null);
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const activeFileObj = openFiles.find(f => f.path === activeFilePath);
+  const isVpsFile = activeFileObj?.isVps === true;
+
   const { data: fileData, isLoading } = useGetFileContent(
     { path: activeFilePath || "" },
-    { query: { enabled: !!activeFilePath, queryKey: getGetFileContentQueryKey({ path: activeFilePath || "" }) } }
+    { query: { enabled: !!activeFilePath && !isVpsFile, queryKey: getGetFileContentQueryKey({ path: activeFilePath || "" }) } }
   );
 
   const { mutate: saveFile, isPending: isSaving } = useSaveFileContent();
   const [localContent, setLocalContent] = useState("");
   const initializedForPath = useRef<string | null>(null);
 
+  // For regular files — load from API
   useEffect(() => {
-    if (fileData && activeFilePath && initializedForPath.current !== activeFilePath) {
+    if (!isVpsFile && fileData && activeFilePath && initializedForPath.current !== activeFilePath) {
       initializedForPath.current = activeFilePath;
       setLocalContent(fileData.content);
       setFileDirty(activeFilePath, false);
-      // Make content available to AI everywhere
       setAiFileContext(fileData.content, activeFilePath);
     }
-  }, [fileData, activeFilePath, setFileDirty, setAiFileContext]);
+  }, [fileData, activeFilePath, setFileDirty, setAiFileContext, isVpsFile]);
+
+  // For VPS files — load from store when content arrives
+  useEffect(() => {
+    if (isVpsFile && activeFilePath && vpsFileContents[activeFilePath] !== undefined) {
+      if (initializedForPath.current !== activeFilePath) {
+        initializedForPath.current = activeFilePath;
+        setLocalContent(vpsFileContents[activeFilePath]);
+        setFileDirty(activeFilePath, false);
+        setAiFileContext(vpsFileContents[activeFilePath], activeFilePath);
+      }
+    }
+  }, [isVpsFile, activeFilePath, vpsFileContents, setFileDirty, setAiFileContext]);
+
+  // Reset initialized ref when switching files
+  useEffect(() => {
+    initializedForPath.current = null;
+  }, [activeFilePath]);
 
   // Keep AI context in sync as user types
   useEffect(() => {
@@ -63,15 +83,16 @@ export function EditorArea() {
 
   const handleEditorChange = (value: string | undefined) => {
     setLocalContent(value || "");
-    if (activeFilePath && fileData && value !== fileData.content) {
-      setFileDirty(activeFilePath, true);
-    } else if (activeFilePath) {
-      setFileDirty(activeFilePath, false);
-    }
+    setFileDirty(activeFilePath || "", true);
   };
 
   const handleSave = useCallback(() => {
-    if (activeFilePath) {
+    if (!activeFilePath) return;
+
+    if (isVpsFile) {
+      saveVpsFile(activeFilePath, localContent);
+      setFileDirty(activeFilePath, false);
+    } else {
       saveFile({ data: { path: activeFilePath, content: localContent } }, {
         onSuccess: () => {
           queryClient.setQueryData(getGetFileContentQueryKey({ path: activeFilePath }), (old: unknown) => {
@@ -82,7 +103,7 @@ export function EditorArea() {
         }
       });
     }
-  }, [activeFilePath, localContent, saveFile, queryClient, setFileDirty]);
+  }, [activeFilePath, localContent, saveFile, queryClient, setFileDirty, isVpsFile, saveVpsFile]);
 
   const handleCopyFile = () => {
     navigator.clipboard.writeText(localContent);
@@ -101,7 +122,6 @@ export function EditorArea() {
     return () => document.removeEventListener("keydown", down);
   }, [handleSave]);
 
-  const activeFileObj = openFiles.find(f => f.path === activeFilePath);
   const fileName = activeFilePath?.split("/").pop() || "";
 
   if (openFiles.length === 0) {
@@ -135,6 +155,7 @@ export function EditorArea() {
               onClick={() => openFile(file.path)}
             >
               {isActive && <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary" />}
+              {file.isVps && <Server className="w-3 h-3 text-emerald-400 shrink-0" />}
               <span className="truncate max-w-[200px]">{file.path.split("/").pop()}</span>
               <div className="flex items-center w-4 h-4 justify-center">
                 {file.isDirty ? (

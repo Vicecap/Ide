@@ -25,32 +25,34 @@ import {
   Loader2,
   Terminal as TerminalIcon,
   X,
+  FolderTree,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useWorkspaceStore } from "@/store/workspace";
 
-const MSG_TYPE = {
+const MSG = {
   DATA: "data",
   RESIZE: "resize",
   SSH_CONNECT: "ssh_connect",
   SSH_DISCONNECT: "ssh_disconnect",
   STATUS: "status",
   ERROR: "error",
+  VPS_FILES: "vps_files",
+  VPS_FILE_CONTENT: "vps_file_content",
+  VPS_WRITE_DONE: "vps_write_done",
 } as const;
-
-interface SshSession {
-  host: string;
-  port: number;
-  username: string;
-  label: string;
-}
 
 function buildWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const host = window.location.host;
-  return `${proto}//${host}/api/terminal`;
+  return `${proto}//${window.location.host}/api/terminal`;
 }
 
 export function TerminalPanel() {
+  const {
+    setVpsConnected, setVpsFiles, setVpsFileContent,
+    setVpsSendMessage, setSidebarTab, setActiveTab,
+  } = useWorkspaceStore();
+
   const termRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -58,104 +60,87 @@ export function TerminalPanel() {
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [connected, setConnected] = useState(false);
-  const [sshConnected, setSshConnected] = useState<SshSession | null>(null);
+  const [sshLabel, setSshLabel] = useState<string | null>(null);
   const [showSshDialog, setShowSshDialog] = useState(false);
-  const [showKey, setShowKey] = useState(false);
+  const [showPass, setShowPass] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
-  const [sshForm, setSshForm] = useState({
-    host: "",
-    port: "22",
-    username: "root",
-    password: "",
-    privateKey: "",
+  const [form, setForm] = useState({
+    host: "", port: "22", username: "root", password: "", privateKey: "",
   });
+
+  const sendMsg = useCallback((obj: object) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(obj));
+    }
+  }, []);
 
   const initTerminal = useCallback(() => {
     if (!termRef.current || xtermRef.current) return;
-
     const term = new Terminal({
       theme: {
-        background: "#0d1117",
-        foreground: "#e6edf3",
-        cursor: "#7c3aed",
-        cursorAccent: "#0d1117",
-        selectionBackground: "#7c3aed44",
-        black: "#484f58",
-        red: "#ff7b72",
-        green: "#3fb950",
-        yellow: "#d29922",
-        blue: "#58a6ff",
-        magenta: "#bc8cff",
-        cyan: "#39d353",
-        white: "#b1bac4",
-        brightBlack: "#6e7681",
-        brightRed: "#ffa198",
-        brightGreen: "#56d364",
-        brightYellow: "#e3b341",
-        brightBlue: "#79c0ff",
-        brightMagenta: "#d2a8ff",
-        brightCyan: "#56d364",
-        brightWhite: "#f0f6fc",
+        background: "#0d1117", foreground: "#e6edf3", cursor: "#7c3aed",
+        cursorAccent: "#0d1117", selectionBackground: "#7c3aed44",
+        black: "#484f58", red: "#ff7b72", green: "#3fb950", yellow: "#d29922",
+        blue: "#58a6ff", magenta: "#bc8cff", cyan: "#39d353", white: "#b1bac4",
+        brightBlack: "#6e7681", brightRed: "#ffa198", brightGreen: "#56d364",
+        brightYellow: "#e3b341", brightBlue: "#79c0ff", brightMagenta: "#d2a8ff",
+        brightCyan: "#56d364", brightWhite: "#f0f6fc",
       },
-      fontFamily: '"Fira Code", "JetBrains Mono", "Cascadia Code", monospace',
-      fontSize: 13,
-      lineHeight: 1.4,
-      cursorBlink: true,
-      cursorStyle: "bar",
-      scrollback: 5000,
-      allowTransparency: true,
+      fontFamily: '"Fira Code", "JetBrains Mono", monospace',
+      fontSize: 13, lineHeight: 1.4, cursorBlink: true, cursorStyle: "bar",
+      scrollback: 5000, allowTransparency: true,
     });
-
-    const fitAddon = new FitAddon();
-    const webLinksAddon = new WebLinksAddon();
-    term.loadAddon(fitAddon);
-    term.loadAddon(webLinksAddon);
-
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.loadAddon(new WebLinksAddon());
     term.open(termRef.current);
-    fitAddon.fit();
-
+    fit.fit();
     xtermRef.current = term;
-    fitAddonRef.current = fitAddon;
+    fitAddonRef.current = fit;
 
-    term.onData((data) => {
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: MSG_TYPE.DATA, data }));
-      }
-    });
-
-    term.onResize(({ cols, rows }) => {
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: MSG_TYPE.RESIZE, cols, rows }));
-      }
-    });
-  }, []);
+    term.onData((data) => sendMsg({ type: MSG.DATA, data }));
+    term.onResize(({ cols, rows }) => sendMsg({ type: MSG.RESIZE, cols, rows }));
+  }, [sendMsg]);
 
   const connect = useCallback(() => {
-    if (reconnectTimer.current) {
-      clearTimeout(reconnectTimer.current);
-    }
-
+    if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
     const ws = new WebSocket(buildWsUrl());
     wsRef.current = ws;
 
+    // Register send function in store
+    setVpsSendMessage((msg) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    });
+
     ws.onopen = () => {
       setConnected(true);
-      if (xtermRef.current && fitAddonRef.current) {
+      if (fitAddonRef.current && xtermRef.current) {
         fitAddonRef.current.fit();
         const { cols, rows } = xtermRef.current;
-        ws.send(JSON.stringify({ type: MSG_TYPE.RESIZE, cols, rows }));
+        ws.send(JSON.stringify({ type: MSG.RESIZE, cols, rows }));
       }
     };
 
     ws.onmessage = (event) => {
       try {
-        const msg = JSON.parse(event.data) as { type: string; data?: string };
-        if (msg.type === MSG_TYPE.DATA || msg.type === MSG_TYPE.STATUS) {
+        const msg = JSON.parse(event.data) as {
+          type: string; data?: string; files?: unknown[]; path?: string; content?: string;
+        };
+
+        if (msg.type === MSG.DATA || msg.type === MSG.STATUS) {
           xtermRef.current?.write(msg.data ?? "");
         }
-        if (msg.type === MSG_TYPE.ERROR) {
+        if (msg.type === MSG.ERROR) {
           xtermRef.current?.write(`\x1b[31m${msg.data ?? "Error"}\x1b[0m\r\n`);
+        }
+        // VPS files list received — update sidebar
+        if (msg.type === MSG.VPS_FILES && Array.isArray(msg.files)) {
+          setVpsFiles(msg.files as import("@/store/workspace").VpsFile[]);
+        }
+        // VPS file content received
+        if (msg.type === MSG.VPS_FILE_CONTENT && msg.path) {
+          setVpsFileContent(msg.path, msg.content ?? "");
         }
       } catch {
         xtermRef.current?.write(event.data);
@@ -164,27 +149,24 @@ export function TerminalPanel() {
 
     ws.onclose = () => {
       setConnected(false);
-      setSshConnected(null);
-      xtermRef.current?.write("\r\n\x1b[33mDisconnected. Reconnecting...\x1b[0m\r\n");
+      setSshLabel(null);
+      setVpsConnected(false, null);
+      setVpsFiles([]);
+      setVpsSendMessage(null);
+      xtermRef.current?.write("\r\n\x1b[33mDisconnected. Reconnecting…\x1b[0m\r\n");
       reconnectTimer.current = setTimeout(connect, 3000);
     };
 
-    ws.onerror = () => {
-      setConnected(false);
-    };
-  }, []);
+    ws.onerror = () => setConnected(false);
+  }, [setVpsConnected, setVpsFiles, setVpsFileContent, setVpsSendMessage]);
 
   useEffect(() => {
     initTerminal();
     connect();
-
-    const handleResize = () => {
-      fitAddonRef.current?.fit();
-    };
-    window.addEventListener("resize", handleResize);
-
+    const onResize = () => fitAddonRef.current?.fit();
+    window.addEventListener("resize", onResize);
     return () => {
-      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("resize", onResize);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
       wsRef.current?.close();
       xtermRef.current?.dispose();
@@ -195,28 +177,26 @@ export function TerminalPanel() {
   const handleSshConnect = () => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     setConnecting(true);
-
-    const payload = {
-      type: MSG_TYPE.SSH_CONNECT,
-      host: sshForm.host,
-      port: Number(sshForm.port) || 22,
-      username: sshForm.username || "root",
-      password: sshForm.password || undefined,
-      privateKey: sshForm.privateKey || undefined,
-    };
-
-    wsRef.current.send(JSON.stringify(payload));
-    setSshConnected({ host: sshForm.host, port: Number(sshForm.port) || 22, username: sshForm.username, label: `${sshForm.username}@${sshForm.host}` });
+    const label = `${form.username}@${form.host}`;
+    wsRef.current.send(JSON.stringify({
+      type: MSG.SSH_CONNECT,
+      host: form.host, port: Number(form.port) || 22,
+      username: form.username,
+      password: form.password || undefined,
+      privateKey: form.privateKey || undefined,
+    }));
+    setSshLabel(label);
+    setVpsConnected(true, form.host);
     setShowSshDialog(false);
     setConnecting(false);
     xtermRef.current?.focus();
   };
 
   const handleSshDisconnect = () => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: MSG_TYPE.SSH_DISCONNECT }));
-    }
-    setSshConnected(null);
+    sendMsg({ type: MSG.SSH_DISCONNECT });
+    setSshLabel(null);
+    setVpsConnected(false, null);
+    setVpsFiles([]);
   };
 
   const handleReconnect = () => {
@@ -225,60 +205,58 @@ export function TerminalPanel() {
     setTimeout(connect, 100);
   };
 
+  const handleShowVpsFiles = () => {
+    setSidebarTab("vps");
+    setActiveTab("file");
+  };
+
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#0d1117]">
       {/* Toolbar */}
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10 bg-[#161b22] shrink-0">
         <TerminalIcon className="w-3.5 h-3.5 text-[#7c3aed] shrink-0" />
-        <span className="text-xs font-medium text-white/70 mr-auto">
-          Terminal
-        </span>
+        <span className="text-xs font-medium text-white/70 mr-auto">Terminal</span>
 
-        {/* SSH Status */}
-        {sshConnected ? (
-          <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded px-2 py-0.5">
-            <Server className="w-3 h-3 text-emerald-400" />
-            <span className="text-xs text-emerald-300 font-mono">{sshConnected.label}</span>
+        {sshLabel ? (
+          <>
+            <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded px-2 py-0.5">
+              <Server className="w-3 h-3 text-emerald-400" />
+              <span className="text-xs text-emerald-300 font-mono">{sshLabel}</span>
+              <button onClick={handleSshDisconnect} className="ml-0.5 text-white/40 hover:text-white/80">
+                <X className="w-3 h-3" />
+              </button>
+            </div>
             <button
-              onClick={handleSshDisconnect}
-              className="ml-0.5 text-white/40 hover:text-white/80 transition-colors"
+              title="Browse VPS files"
+              onClick={handleShowVpsFiles}
+              className="text-white/50 hover:text-white/90 transition-colors"
             >
-              <X className="w-3 h-3" />
+              <FolderTree className="w-3.5 h-3.5" />
             </button>
-          </div>
+          </>
         ) : (
           <Button
-            size="sm"
-            variant="outline"
+            size="sm" variant="outline"
             className="h-6 text-xs gap-1 px-2 border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white"
-            onClick={() => setShowSshDialog(true)}
-            disabled={!connected}
+            onClick={() => setShowSshDialog(true)} disabled={!connected}
           >
-            <Plus className="w-3 h-3" />
-            SSH VPS
+            <Plus className="w-3 h-3" /> SSH VPS
           </Button>
         )}
 
-        {/* Connection indicator */}
         <div className={cn("flex items-center gap-1 text-xs", connected ? "text-emerald-400" : "text-red-400")}>
           {connected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
         </div>
-
-        <button
-          onClick={handleReconnect}
-          className="text-white/40 hover:text-white/80 transition-colors"
-          title="Reconnect"
-        >
+        <button onClick={handleReconnect} className="text-white/40 hover:text-white/80 transition-colors" title="Reconnect">
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
       </div>
 
       {/* xterm container */}
       <div
-        className="flex-1 min-h-0 p-1"
+        className="flex-1 min-h-0 p-1 overflow-hidden"
         ref={termRef}
         onClick={() => xtermRef.current?.focus()}
-        style={{ overflow: "hidden" }}
       />
 
       {/* SSH Dialog */}
@@ -290,7 +268,7 @@ export function TerminalPanel() {
               Connect to VPS via SSH
             </DialogTitle>
             <DialogDescription>
-              Enter your server credentials. The AI can manage your VPS once connected.
+              Files will appear in the VPS tab in the sidebar once connected. AI can read any file you open.
             </DialogDescription>
           </DialogHeader>
 
@@ -298,75 +276,40 @@ export function TerminalPanel() {
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2 space-y-1">
                 <Label className="text-xs">Host / IP</Label>
-                <Input
-                  placeholder="192.168.1.1"
-                  value={sshForm.host}
-                  onChange={(e) => setSshForm((p) => ({ ...p, host: e.target.value }))}
-                  className="h-8 font-mono text-sm"
-                />
+                <Input placeholder="192.168.1.1" value={form.host} onChange={(e) => setForm((p) => ({ ...p, host: e.target.value }))} className="h-8 font-mono text-sm" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Port</Label>
-                <Input
-                  placeholder="22"
-                  value={sshForm.port}
-                  onChange={(e) => setSshForm((p) => ({ ...p, port: e.target.value }))}
-                  className="h-8 font-mono text-sm"
-                />
+                <Input placeholder="22" value={form.port} onChange={(e) => setForm((p) => ({ ...p, port: e.target.value }))} className="h-8 font-mono text-sm" />
               </div>
             </div>
-
             <div className="space-y-1">
               <Label className="text-xs">Username</Label>
-              <Input
-                placeholder="root"
-                value={sshForm.username}
-                onChange={(e) => setSshForm((p) => ({ ...p, username: e.target.value }))}
-                className="h-8 font-mono text-sm"
-              />
+              <Input placeholder="root" value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} className="h-8 font-mono text-sm" />
             </div>
-
             <div className="space-y-1">
-              <Label className="text-xs">Password (optional)</Label>
+              <Label className="text-xs">Password</Label>
               <div className="relative">
-                <Input
-                  type={showKey ? "text" : "password"}
-                  placeholder="Leave empty to use SSH key"
-                  value={sshForm.password}
-                  onChange={(e) => setSshForm((p) => ({ ...p, password: e.target.value }))}
-                  className="h-8 pr-8 font-mono text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <Input type={showPass ? "text" : "password"} placeholder="Leave empty to use SSH key" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-8 pr-8 font-mono text-sm" />
+                <button type="button" onClick={() => setShowPass((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
-
             <div className="space-y-1">
-              <Label className="text-xs">Private Key (optional, paste PEM content)</Label>
+              <Label className="text-xs">Private Key (paste PEM)</Label>
               <textarea
                 className="w-full h-20 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring"
-                placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;..."
-                value={sshForm.privateKey}
-                onChange={(e) => setSshForm((p) => ({ ...p, privateKey: e.target.value }))}
+                placeholder={"-----BEGIN RSA PRIVATE KEY-----\n..."}
+                value={form.privateKey}
+                onChange={(e) => setForm((p) => ({ ...p, privateKey: e.target.value }))}
               />
             </div>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setShowSshDialog(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleSshConnect}
-              disabled={!sshForm.host || connecting}
-              className="gap-2"
-            >
+            <Button variant="outline" size="sm" onClick={() => setShowSshDialog(false)}>Cancel</Button>
+            <Button size="sm" onClick={handleSshConnect} disabled={!form.host || connecting} className="gap-2">
               {connecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Server className="w-3.5 h-3.5" />}
               Connect
             </Button>
