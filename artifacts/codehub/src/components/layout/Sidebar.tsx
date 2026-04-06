@@ -5,50 +5,87 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronRight, ChevronDown, File, Folder, Plus, FileText, Search } from "lucide-react";
+import { ChevronRight, ChevronDown, File, Folder, Plus, FileText, Search, Github, FolderTree, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AiDropdown } from "@/components/AiDropdown";
+import { GitHubPanel } from "@/components/panels/GitHubPanel";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 function getFileIcon(name: string) {
-  if (name.endsWith('.ts') || name.endsWith('.tsx')) return <FileText className="w-4 h-4 text-blue-400" />;
-  if (name.endsWith('.py')) return <FileText className="w-4 h-4 text-yellow-400" />;
-  if (name.endsWith('.md')) return <FileText className="w-4 h-4 text-gray-400" />;
-  if (name.endsWith('.json')) return <FileText className="w-4 h-4 text-orange-400" />;
-  if (name.endsWith('.css')) return <FileText className="w-4 h-4 text-purple-400" />;
-  if (name.endsWith('.html')) return <FileText className="w-4 h-4 text-red-400" />;
+  if (name.endsWith(".ts") || name.endsWith(".tsx")) return <FileText className="w-4 h-4 text-blue-400" />;
+  if (name.endsWith(".py")) return <FileText className="w-4 h-4 text-yellow-400" />;
+  if (name.endsWith(".md")) return <FileText className="w-4 h-4 text-gray-400" />;
+  if (name.endsWith(".json")) return <FileText className="w-4 h-4 text-orange-400" />;
+  if (name.endsWith(".css") || name.endsWith(".scss")) return <FileText className="w-4 h-4 text-purple-400" />;
+  if (name.endsWith(".html")) return <FileText className="w-4 h-4 text-red-400" />;
+  if (name.endsWith(".js") || name.endsWith(".jsx")) return <FileText className="w-4 h-4 text-yellow-300" />;
+  if (name.endsWith(".sql")) return <FileText className="w-4 h-4 text-cyan-400" />;
+  if (name.endsWith(".rs")) return <FileText className="w-4 h-4 text-orange-500" />;
+  if (name.endsWith(".go")) return <FileText className="w-4 h-4 text-cyan-300" />;
   return <File className="w-4 h-4 text-muted-foreground" />;
 }
 
-function FileTreeNode({ item, depth = 0 }: { item: FileEntry, depth?: number }) {
+function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) {
   const [expanded, setExpanded] = useState(false);
-  const { openFile, activeFilePath } = useWorkspaceStore();
+  const { openFile, activeFilePath, setBottomPanelOpen, setBottomPanelTab } = useWorkspaceStore();
   const isDir = item.type === "directory";
-  
-  // Minimal sub-files fetching
-  const { data: subFiles } = useListFiles({ path: item.path }, { query: { enabled: expanded && isDir }});
+  const [aiCtxOpen, setAiCtxOpen] = useState(false);
+
+  const { data: subFiles } = useListFiles({ path: item.path }, { query: { enabled: expanded && isDir } });
+
+  const handleAskAi = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setAiCtxOpen(true);
+  };
 
   return (
     <div className="flex flex-col">
-      <div 
-        className={`flex items-center gap-1.5 py-1 px-2 cursor-pointer hover:bg-accent/50 group select-none text-sm transition-colors ${activeFilePath === item.path ? 'bg-accent/30 text-accent-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-        style={{ paddingLeft: `${depth * 12 + 8}px` }}
-        onClick={() => {
-          if (isDir) {
-            setExpanded(!expanded);
-          } else {
-            openFile(item.path);
-          }
-        }}
-      >
-        {isDir ? (
-          <div className="w-4 h-4 flex items-center justify-center text-muted-foreground group-hover:text-foreground transition-colors">
-            {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+      <div className="relative group">
+        <div
+          className={`flex items-center gap-1.5 py-1 px-2 cursor-pointer hover:bg-accent/50 select-none text-sm transition-colors ${activeFilePath === item.path ? "bg-accent/30 text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          style={{ paddingLeft: `${depth * 12 + 8}px` }}
+          onClick={() => {
+            if (isDir) setExpanded(!expanded);
+            else openFile(item.path);
+          }}
+        >
+          {isDir ? (
+            <div className="w-4 h-4 flex items-center justify-center text-muted-foreground">
+              {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            </div>
+          ) : (
+            <div className="w-4" />
+          )}
+          {isDir ? <Folder className="w-4 h-4 text-blue-500" /> : getFileIcon(item.name)}
+          <span className="truncate flex-1">{item.name}</span>
+
+          {/* AI quick-ask on hover (files only) */}
+          {!isDir && (
+            <span
+              onClick={handleAskAi}
+              className="opacity-0 group-hover:opacity-100 ml-auto shrink-0 text-primary hover:text-primary/80 transition-opacity"
+              title="Ask AI about this file"
+            >
+              <Sparkles className="w-3 h-3" />
+            </span>
+          )}
+        </div>
+
+        {/* AI Dropdown portal for file context */}
+        {aiCtxOpen && !isDir && (
+          <div className="absolute right-0 top-0 z-50" onClick={(e) => e.stopPropagation()}>
+            <AiDropdown
+              contextLabel={item.name}
+              placeholder={`Ask AI about ${item.name}...`}
+              defaultPrompt={`Explain what ${item.name} does`}
+              variant="icon"
+              className="!opacity-100"
+            />
           </div>
-        ) : (
-          <div className="w-4" />
         )}
-        {isDir ? <Folder className="w-4 h-4 text-blue-500" /> : getFileIcon(item.name)}
-        <span className="truncate">{item.name}</span>
       </div>
+
       {expanded && isDir && subFiles && (
         <div className="flex flex-col">
           {subFiles.map((child) => (
@@ -64,68 +101,143 @@ export function Sidebar() {
   const { data: files } = useListFiles();
   const { mutate: createFile, isPending } = useCreateFile();
   const queryClient = useQueryClient();
+  const { sidebarTab, setSidebarTab, aiFileContext, aiFileContextPath, githubConnected } = useWorkspaceStore();
   const [isCreating, setIsCreating] = useState(false);
   const [newFileName, setNewFileName] = useState("");
+  const [newFileType, setNewFileType] = useState<"file" | "directory">("file");
   const [search, setSearch] = useState("");
 
   const handleCreate = () => {
     if (!newFileName) return;
-    createFile({ data: { path: newFileName, type: "file" } }, {
-      onSuccess: () => {
-        setIsCreating(false);
-        setNewFileName("");
-        queryClient.invalidateQueries({ queryKey: getListFilesQueryKey() });
+    const filePath = newFileName.startsWith("/") ? newFileName : `/${newFileName}`;
+    createFile(
+      { data: { path: filePath, type: newFileType } },
+      {
+        onSuccess: () => {
+          setIsCreating(false);
+          setNewFileName("");
+          queryClient.invalidateQueries({ queryKey: getListFilesQueryKey() });
+        },
       }
-    });
+    );
   };
 
-  const filteredFiles = files?.filter(f => f.name.toLowerCase().includes(search.toLowerCase()));
+  const filteredFiles = files?.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
     <div className="w-64 border-r border-border bg-sidebar flex flex-col h-full">
-      <div className="p-3 border-b border-border flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-sidebar-foreground uppercase tracking-wider">Explorer</span>
-          <Dialog open={isCreating} onOpenChange={setIsCreating}>
-            <DialogTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-6 w-6">
-                <Plus className="w-4 h-4" />
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Create New File</DialogTitle>
-              </DialogHeader>
-              <Input 
-                value={newFileName} 
-                onChange={(e) => setNewFileName(e.target.value)} 
-                placeholder="filename.ts"
-                autoFocus
-              />
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setIsCreating(false)}>Cancel</Button>
-                <Button onClick={handleCreate} disabled={isPending || !newFileName}>Create</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </div>
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input 
-            className="h-7 pl-7 text-xs bg-background border-border/50" 
-            placeholder="Search files..." 
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      {/* Tab selector */}
+      <div className="flex border-b border-border">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "explorer" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              onClick={() => setSidebarTab("explorer")}
+            >
+              <FolderTree className="w-4 h-4" />
+              <span>Explorer</span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">File Explorer</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "github" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              onClick={() => setSidebarTab("github")}
+            >
+              <Github className="w-4 h-4" />
+              <span>GitHub</span>
+              {githubConnected && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">GitHub Repositories</TooltipContent>
+        </Tooltip>
       </div>
-      <ScrollArea className="flex-1">
-        <div className="py-2">
-          {filteredFiles?.map((file) => (
-            <FileTreeNode key={file.path} item={file} />
-          ))}
-        </div>
-      </ScrollArea>
+
+      {sidebarTab === "explorer" ? (
+        <>
+          {/* Explorer header */}
+          <div className="p-3 border-b border-border flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-sidebar-foreground uppercase tracking-wider">Files</span>
+              <div className="flex items-center gap-1">
+                {/* AI ask about project */}
+                <AiDropdown
+                  codeContext={aiFileContext || undefined}
+                  contextLabel={aiFileContextPath ? aiFileContextPath.split("/").pop() : undefined}
+                  placeholder="Ask AI about your project..."
+                  variant="icon"
+                />
+
+                {/* Create file/folder */}
+                <Dialog open={isCreating} onOpenChange={setIsCreating}>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="h-6 w-6">
+                        <Plus className="w-4 h-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="text-xs">
+                      <DropdownMenuItem onClick={() => { setNewFileType("file"); setIsCreating(true); }}>
+                        New File
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => { setNewFileType("directory"); setIsCreating(true); }}>
+                        New Folder
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Create New {newFileType === "file" ? "File" : "Folder"}</DialogTitle>
+                    </DialogHeader>
+                    <Input
+                      value={newFileName}
+                      onChange={(e) => setNewFileName(e.target.value)}
+                      placeholder={newFileType === "file" ? "filename.ts" : "folder-name"}
+                      autoFocus
+                      onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+                    />
+                    <DialogFooter>
+                      <Button variant="outline" onClick={() => setIsCreating(false)}>
+                        Cancel
+                      </Button>
+                      <Button onClick={handleCreate} disabled={isPending || !newFileName}>
+                        Create
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+              </div>
+            </div>
+
+            {/* Search */}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="h-7 pl-7 text-xs bg-background border-border/50"
+                placeholder="Search files..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* File tree */}
+          <ScrollArea className="flex-1">
+            <div className="py-2">
+              {filteredFiles?.map((file) => (
+                <FileTreeNode key={file.path} item={file} />
+              ))}
+              {filteredFiles?.length === 0 && (
+                <p className="text-xs text-muted-foreground text-center py-8">No files yet</p>
+              )}
+            </div>
+          </ScrollArea>
+        </>
+      ) : (
+        <GitHubPanel />
+      )}
     </div>
   );
 }

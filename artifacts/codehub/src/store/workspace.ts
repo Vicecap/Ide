@@ -23,6 +23,19 @@ export interface WorkspaceState {
   setSelectedModel: (model: string) => void;
   activeChatSessionId: string | null;
   setActiveChatSessionId: (id: string | null) => void;
+  // GitHub state
+  githubConnected: boolean;
+  setGithubConnected: (v: boolean) => void;
+  sidebarTab: 'explorer' | 'github';
+  setSidebarTab: (tab: 'explorer' | 'github') => void;
+  // AI context — current file content passed to chat
+  aiFileContext: string | null;
+  aiFileContextPath: string | null;
+  setAiFileContext: (content: string | null, path: string | null) => void;
+  // Inline AI popup in editor
+  showInlineAi: boolean;
+  inlineAiSelection: string | null;
+  setInlineAi: (show: boolean, selection?: string | null) => void;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set) => ({
@@ -59,4 +72,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setSelectedModel: (model) => set({ selectedModel: model }),
   activeChatSessionId: null,
   setActiveChatSessionId: (id) => set({ activeChatSessionId: id }),
+  githubConnected: false,
+  setGithubConnected: (v) => set({ githubConnected: v }),
+  sidebarTab: 'explorer',
+  setSidebarTab: (tab) => set({ sidebarTab: tab }),
+  aiFileContext: null,
+  aiFileContextPath: null,
+  setAiFileContext: (content, path) => set({ aiFileContext: content, aiFileContextPath: path }),
+  showInlineAi: false,
+  inlineAiSelection: null,
+  setInlineAi: (show, selection = null) => set({ showInlineAi: show, inlineAiSelection: selection }),
 }));

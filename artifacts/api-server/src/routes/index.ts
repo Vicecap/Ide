@@ -5,6 +5,7 @@ import chatRouter from "./chat";
 import filesRouter from "./files";
 import databaseRouter from "./database";
 import deployRouter from "./deploy";
+import githubRouter from "./github";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(chatRouter);
 router.use(filesRouter);
 router.use(databaseRouter);
 router.use(deployRouter);
+router.use(githubRouter);
 
 export default router;
