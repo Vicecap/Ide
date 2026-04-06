@@ -151,8 +151,19 @@ router.post("/chat", async (req, res): Promise<void> => {
       req.log.warn({ status: chatResponse.status }, "Chat API non-200");
       aiContent = "I'm sorry, the AI service returned an error. Please try again.";
     } else {
-      const data = await chatResponse.json() as Record<string, unknown>;
-      aiContent = extractContent(data);
+      const contentType = chatResponse.headers.get("content-type") ?? "";
+      if (contentType.includes("text/plain") || contentType.includes("text/html")) {
+        // API returns plain text
+        aiContent = (await chatResponse.text()).trim();
+      } else {
+        try {
+          const data = await chatResponse.json() as Record<string, unknown>;
+          aiContent = extractContent(data);
+        } catch {
+          // Fallback: try reading as text
+          aiContent = (await chatResponse.text()).trim() || "No response received.";
+        }
+      }
     }
   } catch (err) {
     req.log.error({ err }, "Chat API request failed");

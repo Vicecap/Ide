@@ -3,11 +3,21 @@ import { TopBar } from "@/components/layout/TopBar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { EditorArea } from "@/components/editor/EditorArea";
 import { BottomPanel } from "@/components/panels/BottomPanel";
+import { ChatPanel } from "@/components/panels/ChatPanel";
+import { DatabasePanel } from "@/components/panels/DatabasePanel";
+import { DeployPanel } from "@/components/panels/DeployPanel";
 import { useWorkspaceStore } from "@/store/workspace";
-import { MessageSquare, Database, FileCode2, Play } from "lucide-react";
+import {
+  MessageSquare,
+  Database,
+  FileCode2,
+  Play,
+  FolderTree,
+  Code2,
+} from "lucide-react";
 
 export default function Workspace() {
-  const { activeTab, setActiveTab, setGithubConnected } = useWorkspaceStore();
+  const { activeTab, setActiveTab, setGithubConnected, setBottomPanelTab } = useWorkspaceStore();
 
   // Check GitHub connection status on startup
   useEffect(() => {
@@ -20,52 +30,115 @@ export default function Workspace() {
   return (
     <div className="flex flex-col h-screen h-[100dvh] overflow-hidden bg-background text-foreground">
       <TopBar />
-      
-      <div className="flex-1 flex overflow-hidden min-h-0 relative">
-        {/* Desktop Sidebar */}
-        <div className="hidden md:block h-full">
-          <Sidebar />
-        </div>
 
-        {/* Main Area */}
-        <div className={`flex-1 flex flex-col min-w-0 transition-all ${activeTab !== 'editor' && activeTab !== 'file' ? 'hidden md:flex' : 'flex'}`}>
-          <div className="flex-1 flex flex-col min-h-0">
-             {/* Mobile active view */}
-             <div className="md:hidden flex-1 overflow-hidden">
-                {activeTab === 'file' && <Sidebar />}
-                {activeTab === 'editor' && <EditorArea />}
-                {activeTab === 'chat' && <div className="h-full"><BottomPanel /></div>}
-             </div>
-             
-             {/* Desktop view */}
-             <div className="hidden md:flex flex-1 flex-col min-h-0">
-               <EditorArea />
-               <BottomPanel />
-             </div>
-          </div>
+      {/* ─── Desktop layout ─── */}
+      <div className="hidden md:flex flex-1 overflow-hidden min-h-0">
+        <Sidebar />
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          <EditorArea />
+          <BottomPanel />
         </div>
       </div>
 
-      {/* Mobile Bottom Nav */}
-      <div className="h-14 border-t border-border flex items-center justify-around px-2 md:hidden shrink-0 bg-card z-50 pb-safe">
-        <NavButton icon={FileCode2} label="Files" isActive={activeTab === 'file'} onClick={() => setActiveTab('file')} />
-        <NavButton icon={FileCode2} label="Editor" isActive={activeTab === 'editor'} onClick={() => setActiveTab('editor')} />
-        <NavButton icon={MessageSquare} label="Chat" isActive={activeTab === 'chat'} onClick={() => { setActiveTab('chat'); useWorkspaceStore.getState().setBottomPanelTab('chat'); }} />
-        <NavButton icon={Database} label="DB" isActive={activeTab === 'db'} onClick={() => { setActiveTab('chat'); useWorkspaceStore.getState().setBottomPanelTab('db'); }} />
-        <NavButton icon={Play} label="Deploy" isActive={activeTab === 'deploy'} onClick={() => { setActiveTab('chat'); useWorkspaceStore.getState().setBottomPanelTab('deploy'); }} />
+      {/* ─── Mobile layout ─── */}
+      <div className="md:hidden flex-1 flex flex-col min-h-0 overflow-hidden">
+        {/* Mobile panels - each fills the available space */}
+        <div className="flex-1 min-h-0 overflow-hidden">
+          {activeTab === "file" && <Sidebar />}
+          {activeTab === "editor" && <EditorArea />}
+          {activeTab === "chat" && (
+            <div className="h-full flex flex-col">
+              <ChatPanel />
+            </div>
+          )}
+          {activeTab === "db" && (
+            <div className="h-full flex flex-col">
+              <DatabasePanel />
+            </div>
+          )}
+          {activeTab === "deploy" && (
+            <div className="h-full flex flex-col">
+              <DeployPanel />
+            </div>
+          )}
+        </div>
+
+        {/* Mobile Bottom Nav */}
+        <div
+          className="h-16 border-t border-border flex items-center justify-around bg-card shrink-0 z-50"
+          style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+        >
+          <MobileNavBtn
+            icon={FolderTree}
+            label="Files"
+            isActive={activeTab === "file"}
+            onClick={() => setActiveTab("file")}
+          />
+          <MobileNavBtn
+            icon={Code2}
+            label="Editor"
+            isActive={activeTab === "editor"}
+            onClick={() => setActiveTab("editor")}
+          />
+          <MobileNavBtn
+            icon={MessageSquare}
+            label="AI Chat"
+            isActive={activeTab === "chat"}
+            onClick={() => {
+              setActiveTab("chat");
+              setBottomPanelTab("chat");
+            }}
+          />
+          <MobileNavBtn
+            icon={Database}
+            label="Database"
+            isActive={activeTab === "db"}
+            onClick={() => {
+              setActiveTab("db");
+              setBottomPanelTab("db");
+            }}
+          />
+          <MobileNavBtn
+            icon={Play}
+            label="Deploy"
+            isActive={activeTab === "deploy"}
+            onClick={() => {
+              setActiveTab("deploy");
+              setBottomPanelTab("deploy");
+            }}
+          />
+        </div>
       </div>
     </div>
   );
 }
 
-function NavButton({ icon: Icon, label, isActive, onClick }: { icon: any, label: string, isActive: boolean, onClick: () => void }) {
+function MobileNavBtn({
+  icon: Icon,
+  label,
+  isActive,
+  onClick,
+}: {
+  icon: React.ElementType;
+  label: string;
+  isActive: boolean;
+  onClick: () => void;
+}) {
   return (
-    <button 
-      className={`flex flex-col items-center justify-center w-16 h-full gap-1 transition-colors ${isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
+    <button
+      className={`flex flex-col items-center justify-center flex-1 h-full gap-1 transition-colors active:scale-95 touch-manipulation ${
+        isActive ? "text-primary" : "text-muted-foreground"
+      }`}
       onClick={onClick}
     >
-      <Icon className="w-5 h-5" />
-      <span className="text-[10px] font-medium">{label}</span>
+      <div
+        className={`p-1.5 rounded-lg transition-colors ${
+          isActive ? "bg-primary/10" : ""
+        }`}
+      >
+        <Icon className="w-5 h-5" />
+      </div>
+      <span className="text-[10px] font-medium leading-none">{label}</span>
     </button>
   );
 }
