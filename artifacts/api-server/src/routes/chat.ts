@@ -115,6 +115,16 @@ router.delete("/chat/sessions/:sessionId", async (req, res): Promise<void> => {
   res.sendStatus(204);
 });
 
+router.patch("/chat/sessions/:sessionId", async (req, res): Promise<void> => {
+  const raw = Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId;
+  const sessionId = parseInt(raw, 10);
+  if (isNaN(sessionId)) { res.status(400).json({ error: "Invalid session id" }); return; }
+  const { title } = req.body as { title?: unknown };
+  if (typeof title !== "string" || !title.trim()) { res.status(400).json({ error: "title required" }); return; }
+  await db.update(chatSessionsTable).set({ title: title.trim() }).where(eq(chatSessionsTable.id, sessionId));
+  res.sendStatus(204);
+});
+
 router.post("/chat", async (req, res): Promise<void> => {
   const parsed = SendChatMessageBody.safeParse(req.body);
   if (!parsed.success) {
@@ -279,11 +289,24 @@ router.post("/chat", async (req, res): Promise<void> => {
       .values({ sessionId: dbSessionId, role: "assistant", content: storedContent })
       .returning();
 
+    const allMsgs = await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.sessionId, dbSessionId));
+
+    // Auto-title from the first user message (on the very first exchange)
+    let autoTitle: string | undefined;
+    if (allMsgs.length === 2) {
+      const firstUser = allMsgs.find(m => m.role === "user");
+      if (firstUser) {
+        const raw = firstUser.content.replace(/\[.*?image.*?\]/gi, "").trim();
+        autoTitle = raw.slice(0, 60) + (raw.length > 60 ? "…" : "");
+      }
+    }
+
     await db
       .update(chatSessionsTable)
       .set({
-        messageCount: (await db.select().from(chatMessagesTable).where(eq(chatMessagesTable.sessionId, dbSessionId))).length,
+        messageCount: allMsgs.length,
         updatedAt: new Date(),
+        ...(autoTitle ? { title: autoTitle } : {}),
       })
       .where(eq(chatSessionsTable.id, dbSessionId));
 

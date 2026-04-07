@@ -29,6 +29,7 @@ import {
   CornerDownLeft,
   AlertCircle,
   CheckCircle2,
+  Clipboard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/store/workspace";
@@ -316,6 +317,18 @@ export function TerminalPanel() {
         <div className={cn("flex items-center gap-1 text-xs", connected ? "text-emerald-400" : "text-red-400")}>
           {connected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
         </div>
+        <button
+          onClick={() => {
+            const sel = xtermRef.current?.getSelection();
+            if (sel) {
+              navigator.clipboard.writeText(sel).catch(() => {});
+            }
+          }}
+          className="text-white/40 hover:text-white/80 transition-colors"
+          title="Copy selected text"
+        >
+          <Clipboard className="w-3.5 h-3.5" />
+        </button>
         <button onClick={handleReconnect} className="text-white/40 hover:text-white/80 transition-colors" title="Reconnect">
           <RefreshCw className="w-3.5 h-3.5" />
         </button>

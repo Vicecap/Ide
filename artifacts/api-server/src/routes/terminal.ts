@@ -37,7 +37,7 @@ const sendData = (ws: WebSocket, data: string) => send(ws, { type: MSG.DATA, dat
 const sendStatus = (ws: WebSocket, data: string) => send(ws, { type: MSG.STATUS, data });
 const sendError = (ws: WebSocket, data: string) => send(ws, { type: MSG.ERROR, data });
 
-function spawnLocalShell(ws: WebSocket) {
+function spawnLocalShell(ws: WebSocket, wasKilledIntentionally: () => boolean) {
   sendStatus(ws, "\r\n\x1b[32m✓ Local shell ready\x1b[0m\r\n");
   // Use `script` to create a real PTY for the shell so keyboard echo works correctly.
   // -q = quiet (no typescript header), -e = exit code passthrough, /dev/null = discard recording.
@@ -48,10 +48,13 @@ function spawnLocalShell(ws: WebSocket) {
   shell.stdout.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));
   shell.stderr.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));
   shell.on("exit", (code) => {
+    // Don't close the WebSocket when the shell was killed intentionally (e.g. for SSH handoff)
+    if (wasKilledIntentionally()) return;
     sendStatus(ws, `\r\n\x1b[33mShell exited (${code ?? 0})\x1b[0m\r\n`);
     ws.close();
   });
   shell.on("error", (err) => {
+    if (wasKilledIntentionally()) return;
     sendError(ws, `Shell error: ${err.message}`);
     ws.close();
   });
@@ -128,6 +131,9 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
   let shellProc: ReturnType<typeof spawn> | null = null;
   let cols = 80;
   let rows = 24;
+  // Flag: true while we are intentionally killing the local shell to hand off to SSH.
+  // Prevents the exit handler from closing the WebSocket mid-handshake.
+  let killedForSsh = false;
 
   // Welcome banner
   sendStatus(ws, "\x1b[?25h\x1b[2J\x1b[H");
@@ -136,7 +142,8 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
   sendStatus(ws, "\x1b[1;35m║  \x1b[0;90mLocal bash • SSH to VPS\x1b[1;35m             ║\x1b[0m\r\n");
   sendStatus(ws, "\x1b[1;35m╚══════════════════════════════════════╝\x1b[0m\r\n\r\n");
 
-  shellProc = spawnLocalShell(ws);
+  killedForSsh = false;
+  shellProc = spawnLocalShell(ws, () => killedForSsh);
 
   ws.on("message", (raw) => {
     try {
@@ -160,6 +167,7 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
         const { host, port: p = 22, username = "root", password, privateKey } = msg;
         if (!host) { sendError(ws, "Host required"); return; }
 
+        killedForSsh = true;
         shellProc?.kill();
         shellProc = null;
 
@@ -182,7 +190,8 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
                 sshStream = null;
                 sshClient?.end();
                 sshClient = null;
-                shellProc = spawnLocalShell(ws);
+                killedForSsh = false;
+  shellProc = spawnLocalShell(ws, () => killedForSsh);
               });
             });
 
@@ -193,7 +202,8 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
           sshClient.on("error", (err) => {
             sendError(ws, `\x1b[31mSSH error: ${err.message}\x1b[0m`);
             sshClient = null; sshStream = null;
-            shellProc = spawnLocalShell(ws);
+            killedForSsh = false;
+  shellProc = spawnLocalShell(ws, () => killedForSsh);
           });
 
           // Auto-respond to keyboard-interactive challenges (e.g. password prompt via PAM)
@@ -237,7 +247,8 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
         sshStream = null;
         sshClient?.end();
         sshClient = null;
-        shellProc = spawnLocalShell(ws);
+        killedForSsh = false;
+  shellProc = spawnLocalShell(ws, () => killedForSsh);
       }
 
       // ── VPS: read a file ──────────────────────────────────────────────────

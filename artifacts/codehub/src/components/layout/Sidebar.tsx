@@ -70,11 +70,11 @@ function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) 
             </span>
           )}
 
-          {/* AI quick-ask on hover (files only) */}
+          {/* AI quick-ask — always visible on mobile (no hover), hover-only on desktop */}
           {!isDir && (
             <span
               onClick={handleAskAi}
-              className="opacity-0 group-hover:opacity-100 ml-auto shrink-0 text-primary hover:text-primary/80 transition-opacity"
+              className="md:opacity-0 md:group-hover:opacity-100 ml-auto shrink-0 text-primary hover:text-primary/80 transition-opacity"
               title="Ask AI about this file"
             >
               <Sparkles className="w-3 h-3" />

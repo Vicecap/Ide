@@ -154,12 +154,34 @@ export function ChatPanel() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [renameSessionId, setRenameSessionId] = useState<string | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
   const handleDeleteSession = useCallback(async (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     await fetch(`/api/chat/sessions/${sessionId}`, { method: "DELETE" });
     if (activeChatSessionId === sessionId) setActiveChatSessionId(null);
     queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() });
   }, [activeChatSessionId, setActiveChatSessionId, queryClient]);
+
+  const startRename = useCallback((sessionId: string, currentTitle: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setRenameSessionId(sessionId);
+    setRenameTitle(currentTitle);
+    setTimeout(() => { renameInputRef.current?.select(); }, 30);
+  }, []);
+
+  const commitRename = useCallback(async (sessionId: string, newTitle: string) => {
+    setRenameSessionId(null);
+    if (!newTitle.trim()) return;
+    await fetch(`/api/chat/sessions/${sessionId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: newTitle.trim() }),
+    });
+    queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() });
+  }, [queryClient]);
 
   const handleClearAll = useCallback(async () => {
     if (!confirmClear) { setConfirmClear(true); return; }
@@ -366,28 +388,51 @@ export function ChatPanel() {
             )}
             {(sessions as Array<{ id: string; title: string; messageCount?: number }> | undefined)?.map((session) => {
               const isActive = activeChatSessionId === session.id;
+              const isRenaming = renameSessionId === session.id;
               return (
                 <div
                   key={session.id}
                   className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-colors ${
                     isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"
                   }`}
-                  onClick={() => { setActiveChatSessionId(session.id); setConfirmClear(false); }}
+                  onClick={() => { if (!isRenaming) { setActiveChatSessionId(session.id); setConfirmClear(false); } }}
                 >
                   <MessageSquare className="w-3 h-3 shrink-0 opacity-60" />
-                  <span className="flex-1 truncate text-xs font-medium leading-tight">{session.title}</span>
-                  {session.messageCount != null && session.messageCount > 0 && (
+                  {isRenaming ? (
+                    <input
+                      ref={renameInputRef}
+                      className="flex-1 text-xs bg-background border border-primary/40 rounded px-1 py-0 outline-none min-w-0"
+                      value={renameTitle}
+                      style={{ fontSize: "16px", transform: "scale(0.75)", transformOrigin: "left center", width: "133%" }}
+                      onChange={e => setRenameTitle(e.target.value)}
+                      onBlur={() => { void commitRename(session.id, renameTitle); }}
+                      onKeyDown={e => {
+                        if (e.key === "Enter") { void commitRename(session.id, renameTitle); }
+                        if (e.key === "Escape") { setRenameSessionId(null); }
+                      }}
+                      onClick={e => e.stopPropagation()}
+                    />
+                  ) : (
+                    <span
+                      className="flex-1 truncate text-xs font-medium leading-tight"
+                      onDoubleClick={(e) => startRename(session.id, session.title, e)}
+                      title="Double-click to rename"
+                    >{session.title}</span>
+                  )}
+                  {!isRenaming && session.messageCount != null && session.messageCount > 0 && (
                     <span className="text-[9px] font-mono opacity-40 shrink-0 group-hover:opacity-0 transition-opacity">
                       {session.messageCount}
                     </span>
                   )}
-                  <button
-                    className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive"
-                    title="Delete session"
-                    onClick={(e) => { void handleDeleteSession(session.id, e); }}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+                  {!isRenaming && (
+                    <button
+                      className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive"
+                      title="Delete session"
+                      onClick={(e) => { void handleDeleteSession(session.id, e); }}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -418,25 +463,50 @@ export function ChatPanel() {
                 {!(sessions as Array<unknown> | undefined)?.length && (
                   <p className="text-xs text-muted-foreground text-center py-8">No chats yet</p>
                 )}
-                {(sessions as Array<{ id: string; title: string; messageCount?: number }> | undefined)?.map((s) => (
-                  <div
-                    key={s.id}
-                    className={`group flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors ${activeChatSessionId === s.id ? "bg-primary/10 text-primary" : "hover:bg-accent text-foreground"}`}
-                    onClick={() => { setActiveChatSessionId(s.id); setShowMobileHistory(false); }}
-                  >
-                    <MessageSquare className="w-4 h-4 shrink-0 opacity-50" />
-                    <span className="flex-1 text-sm truncate">{s.title}</span>
-                    {s.messageCount != null && s.messageCount > 0 && (
-                      <span className="text-xs opacity-40 font-mono shrink-0">{s.messageCount}</span>
-                    )}
-                    <button
-                      className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity"
-                      onClick={(e) => { void handleDeleteSession(s.id, e); }}
+                {(sessions as Array<{ id: string; title: string; messageCount?: number }> | undefined)?.map((s) => {
+                  const isMobRenaming = renameSessionId === s.id;
+                  return (
+                    <div
+                      key={s.id}
+                      className={`group flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors ${activeChatSessionId === s.id ? "bg-primary/10 text-primary" : "hover:bg-accent text-foreground"}`}
+                      onClick={() => { if (!isMobRenaming) { setActiveChatSessionId(s.id); setShowMobileHistory(false); } }}
                     >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      <MessageSquare className="w-4 h-4 shrink-0 opacity-50" />
+                      {isMobRenaming ? (
+                        <input
+                          ref={renameInputRef}
+                          className="flex-1 text-sm bg-background border border-primary/40 rounded px-1 outline-none min-w-0"
+                          style={{ fontSize: "16px" }}
+                          value={renameTitle}
+                          onChange={e => setRenameTitle(e.target.value)}
+                          onBlur={() => { void commitRename(s.id, renameTitle); }}
+                          onKeyDown={e => {
+                            if (e.key === "Enter") { void commitRename(s.id, renameTitle); }
+                            if (e.key === "Escape") setRenameSessionId(null);
+                          }}
+                          onClick={e => e.stopPropagation()}
+                        />
+                      ) : (
+                        <span
+                          className="flex-1 text-sm truncate"
+                          onDoubleClick={(e) => startRename(s.id, s.title, e)}
+                          title="Double-click to rename"
+                        >{s.title}</span>
+                      )}
+                      {!isMobRenaming && s.messageCount != null && s.messageCount > 0 && (
+                        <span className="text-xs opacity-40 font-mono shrink-0">{s.messageCount}</span>
+                      )}
+                      {!isMobRenaming && (
+                        <button
+                          className="p-1 text-muted-foreground hover:text-destructive"
+                          onClick={(e) => { void handleDeleteSession(s.id, e); }}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </ScrollArea>
           </div>
