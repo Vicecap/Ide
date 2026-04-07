@@ -31,23 +31,182 @@ function getLanguage(path: string | null): string {
 }
 
 // ── Word-level suggestion helpers ──────────────────────────────────────────
-function toCamelCase(s: string) {
-  return s.replace(/[-_\s]+(.)/g, (_, c: string) => c.toUpperCase()).replace(/^(.)/, (c: string) => c.toLowerCase());
-}
-function toSnakeCase(s: string) {
-  return s.replace(/([A-Z])/g, '_$1').replace(/[-\s]+/g, '_').toLowerCase().replace(/^_/, '');
-}
-function toPascalCase(s: string) {
-  const c = toCamelCase(s); return c.charAt(0).toUpperCase() + c.slice(1);
-}
+interface Suggestion { label: string; value: string; color?: string; }
+
+function toCamelCase(s: string) { return s.replace(/[-_\s]+(.)/g, (_, c: string) => c.toUpperCase()).replace(/^(.)/, (c: string) => c.toLowerCase()); }
+function toSnakeCase(s: string) { return s.replace(/([A-Z])/g, '_$1').replace(/[-\s]+/g, '_').toLowerCase().replace(/^_/, ''); }
+function toPascalCase(s: string) { const c = toCamelCase(s); return c.charAt(0).toUpperCase() + c.slice(1); }
 function toKebabCase(s: string) { return toSnakeCase(s).replace(/_/g, '-'); }
 
-function computeWordSuggestions(word: string): { label: string; value: string }[] {
+// Named CSS colors with hex values (curated set)
+const CSS_NAMED_COLORS: [string, string][] = [
+  ["red","#ff0000"],["crimson","#dc143c"],["firebrick","#b22222"],["darkred","#8b0000"],
+  ["pink","#ffc0cb"],["hotpink","#ff69b4"],["deeppink","#ff1493"],["palevioletred","#db7093"],
+  ["orange","#ffa500"],["darkorange","#ff8c00"],["tomato","#ff6347"],["coral","#ff7f50"],["salmon","#fa8072"],
+  ["yellow","#ffff00"],["gold","#ffd700"],["khaki","#f0e68c"],["lemonchiffon","#fffacd"],
+  ["green","#008000"],["lime","#00ff00"],["limegreen","#32cd32"],["seagreen","#2e8b57"],["teal","#008080"],
+  ["forestgreen","#228b22"],["darkgreen","#006400"],["mediumaquamarine","#66cdaa"],["aquamarine","#7fffd4"],
+  ["blue","#0000ff"],["navy","#000080"],["royalblue","#4169e1"],["steelblue","#4682b4"],["dodgerblue","#1e90ff"],
+  ["deepskyblue","#00bfff"],["cornflowerblue","#6495ed"],["cadetblue","#5f9ea0"],["lightblue","#add8e6"],
+  ["cyan","#00ffff"],["aqua","#00ffff"],["turquoise","#40e0d0"],["mediumturquoise","#48d1cc"],
+  ["purple","#800080"],["violet","#ee82ee"],["orchid","#da70d6"],["plum","#dda0dd"],["magenta","#ff00ff"],
+  ["fuchsia","#ff00ff"],["indigo","#4b0082"],["darkorchid","#9932cc"],["darkviolet","#9400d3"],
+  ["white","#ffffff"],["snow","#fffafa"],["ivory","#fffff0"],["beige","#f5f5dc"],["floralwhite","#fffaf0"],
+  ["gray","#808080"],["grey","#808080"],["silver","#c0c0c0"],["darkgray","#a9a9a9"],["lightgray","#d3d3d3"],
+  ["gainsboro","#dcdcdc"],["whitesmoke","#f5f5f5"],["dimgray","#696969"],
+  ["black","#000000"],["charcoal","#36454f"],["darkslategray","#2f4f4f"],
+  ["brown","#a52a2a"],["sienna","#a0522d"],["saddlebrown","#8b4513"],["chocolate","#d2691e"],["peru","#cd853f"],
+  ["tan","#d2b48c"],["burlywood","#deb887"],["wheat","#f5deb3"],["moccasin","#ffe4b5"],["bisque","#ffe4c4"],
+  ["transparent","transparent"],
+];
+
+// CSS property → allowed values map
+const CSS_PROP_VALUES: Record<string, string[]> = {
+  display: ["flex","grid","block","inline","inline-block","inline-flex","inline-grid","none","contents","table","table-cell","table-row","list-item","flow-root"],
+  position: ["relative","absolute","fixed","sticky","static"],
+  overflow: ["hidden","auto","scroll","visible","clip"],
+  "overflow-x": ["hidden","auto","scroll","visible","clip"],
+  "overflow-y": ["hidden","auto","scroll","visible","clip"],
+  "flex-direction": ["row","column","row-reverse","column-reverse"],
+  "flex-wrap": ["nowrap","wrap","wrap-reverse"],
+  "justify-content": ["flex-start","flex-end","center","space-between","space-around","space-evenly","start","end","stretch"],
+  "align-items": ["flex-start","flex-end","center","stretch","baseline","start","end","self-start","self-end"],
+  "align-self": ["auto","flex-start","flex-end","center","stretch","baseline"],
+  "text-align": ["left","right","center","justify","start","end"],
+  "font-weight": ["100","200","300","400","500","600","700","800","900","bold","bolder","lighter","normal"],
+  "font-style": ["normal","italic","oblique"],
+  "text-decoration": ["none","underline","overline","line-through","dashed","dotted"],
+  "text-transform": ["none","uppercase","lowercase","capitalize"],
+  "white-space": ["normal","nowrap","pre","pre-wrap","pre-line","break-spaces"],
+  visibility: ["visible","hidden","collapse"],
+  cursor: ["pointer","default","text","move","grab","grabbing","not-allowed","crosshair","wait","help","zoom-in","zoom-out","col-resize","row-resize","ew-resize","ns-resize","none"],
+  "border-style": ["solid","dashed","dotted","none","double","groove","ridge","inset","outset"],
+  "box-sizing": ["border-box","content-box"],
+  "background-repeat": ["no-repeat","repeat","repeat-x","repeat-y","round","space"],
+  "background-size": ["cover","contain","auto"],
+  "background-position": ["center","top","bottom","left","right","top left","top right","bottom left","bottom right"],
+  "object-fit": ["fill","contain","cover","none","scale-down"],
+  "object-position": ["center","top","bottom","left","right"],
+  "pointer-events": ["none","auto","all"],
+  "user-select": ["none","auto","text","all"],
+  resize: ["none","both","horizontal","vertical"],
+  float: ["left","right","none","inline-start","inline-end"],
+  clear: ["none","left","right","both"],
+  "list-style": ["none","disc","circle","square","decimal","lower-alpha","upper-alpha","lower-roman","upper-roman"],
+  "vertical-align": ["baseline","top","middle","bottom","text-top","text-bottom","sub","super"],
+  "word-break": ["normal","break-all","keep-all","break-word"],
+  "overflow-wrap": ["normal","break-word","anywhere"],
+  appearance: ["none","auto"],
+  direction: ["ltr","rtl"],
+  "writing-mode": ["horizontal-tb","vertical-rl","vertical-lr"],
+};
+
+const COLOR_PROPS = new Set(["color","background","background-color","border-color","border-top-color","border-right-color","border-bottom-color","border-left-color","outline-color","text-decoration-color","fill","stroke","caret-color","column-rule-color","accent-color","stop-color","flood-color","lighting-color"]);
+
+// Common HTML tags for autocomplete
+const HTML_TAGS = ["div","span","p","a","button","input","form","section","article","header","footer","nav","main","aside","ul","ol","li","table","thead","tbody","tr","td","th","img","video","audio","canvas","svg","path","h1","h2","h3","h4","h5","h6","label","select","option","textarea","pre","code","blockquote","figure","figcaption","dialog","details","summary","iframe","script","style","link","meta","head","body","html","br","hr","strong","em","i","b","u","small","sup","sub","mark","abbr","cite","q","del","ins","time","address","data","dl","dt","dd","fieldset","legend","progress","meter","output"];
+
+function computeContextSuggestions(word: string, language: string, lineText: string): Suggestion[] {
   if (word.length < 2) return [];
-  const sugs: { label: string; value: string }[] = [];
+
+  const wl = word.toLowerCase();
+
+  // ── CSS context ─────────────────────────────────────────────────────────
+  if (language === "css" || language === "scss" || language === "less") {
+    // Match "property: value" on the line
+    const propMatch = lineText.match(/^\s*([\w-]+)\s*:/);
+    if (propMatch) {
+      const prop = propMatch[1].toLowerCase();
+
+      // Color property → suggest matching named colors
+      if (COLOR_PROPS.has(prop)) {
+        const matches = CSS_NAMED_COLORS
+          .filter(([name]) => name.startsWith(wl) && name !== wl)
+          .slice(0, 7);
+        if (matches.length) return matches.map(([name, hex]) => ({ label: name, value: name, color: hex }));
+        // Also suggest if the word IS a hex fragment or matches hex colors
+        const hexMatches = CSS_NAMED_COLORS.filter(([name]) => name.includes(wl)).slice(0, 6);
+        if (hexMatches.length) return hexMatches.map(([name, hex]) => ({ label: name, value: name, color: hex }));
+      }
+
+      // Property has known value set
+      if (CSS_PROP_VALUES[prop]) {
+        const vals = CSS_PROP_VALUES[prop].filter(v => v.startsWith(wl) && v !== wl);
+        if (vals.length) return vals.slice(0, 7).map(v => ({ label: v, value: v }));
+        // fall through to show all values if word doesn't match prefix
+        const allVals = CSS_PROP_VALUES[prop].filter(v => v !== word);
+        if (allVals.length) return allVals.slice(0, 6).map(v => ({ label: v, value: v }));
+      }
+    }
+
+    // Hex color → suggest lighter/darker versions
+    if (/^#[0-9a-fA-F]{3,6}$/.test(word)) {
+      const hex = word.replace('#', '');
+      const r = parseInt(hex.length === 3 ? hex[0]+hex[0] : hex.slice(0,2), 16);
+      const g = parseInt(hex.length === 3 ? hex[1]+hex[1] : hex.slice(2,4), 16);
+      const b = parseInt(hex.length === 3 ? hex[2]+hex[2] : hex.slice(4,6), 16);
+      const toHex = (v: number) => Math.min(255,Math.max(0,v)).toString(16).padStart(2,'0');
+      const lighter = `#${toHex(r+40)}${toHex(g+40)}${toHex(b+40)}`;
+      const darker  = `#${toHex(r-40)}${toHex(g-40)}${toHex(b-40)}`;
+      const muted   = `#${toHex(Math.round((r+128)/2))}${toHex(Math.round((g+128)/2))}${toHex(Math.round((b+128)/2))}`;
+      const opaque  = `${word}80`;
+      return [
+        { label: "lighter", value: lighter, color: lighter },
+        { label: "darker",  value: darker,  color: darker  },
+        { label: "muted",   value: muted,   color: muted   },
+        { label: "50% α",   value: opaque,  color: word    },
+      ];
+    }
+
+    // Partial color name anywhere in CSS
+    const colorMatch = CSS_NAMED_COLORS.filter(([n]) => n.startsWith(wl) && n !== wl).slice(0, 6);
+    if (colorMatch.length >= 2) return colorMatch.map(([n, h]) => ({ label: n, value: n, color: h }));
+  }
+
+  // ── HTML context ─────────────────────────────────────────────────────────
+  if (language === "html" || language === "xml") {
+    const tagMatches = HTML_TAGS.filter(t => t.startsWith(wl) && t !== wl).slice(0, 7);
+    if (tagMatches.length >= 2) return tagMatches.map(t => ({ label: `<${t}>`, value: t }));
+  }
+
+  // ── JS/TS context ────────────────────────────────────────────────────────
+  if (language === "javascript" || language === "typescript") {
+    const jsMap: Record<string, Suggestion[]> = {
+      console: [
+        { label: ".log()", value: "console.log()" },
+        { label: ".warn()", value: "console.warn()" },
+        { label: ".error()", value: "console.error()" },
+        { label: ".table()", value: "console.table()" },
+        { label: ".time()", value: "console.time()" },
+      ],
+      fetch: [
+        { label: "fetch(url)", value: "fetch(url)" },
+        { label: "fetch+json", value: "fetch(url).then(r => r.json())" },
+        { label: "async fetch", value: "const res = await fetch(url);\nconst data = await res.json();" },
+      ],
+      map: [{ label: ".map(x=>)", value: ".map((x) => x)" }],
+      filter: [{ label: ".filter(x=>)", value: ".filter((x) => x)" }],
+      reduce: [{ label: ".reduce(acc,x)", value: ".reduce((acc, x) => acc, [])" }],
+      promise: [
+        { label: "Promise.all", value: "Promise.all([])" },
+        { label: "Promise.resolve", value: "Promise.resolve()" },
+        { label: "new Promise", value: "new Promise((resolve, reject) => {})" },
+      ],
+      usestate: [{ label: "useState()", value: "const [state, setState] = useState()" }],
+      useeffect: [{ label: "useEffect()", value: "useEffect(() => {}, [])" }],
+      usecallback: [{ label: "useCallback()", value: "useCallback(() => {}, [])" }],
+      usememo: [{ label: "useMemo()", value: "useMemo(() => {}, [])" }],
+      useref: [{ label: "useRef()", value: "useRef(null)" }],
+    };
+    const hit = jsMap[wl];
+    if (hit) return hit.slice(0, 5);
+  }
+
+  // ── Generic identifier transforms ─────────────────────────────────────────
+  const sugs: Suggestion[] = [];
   const upper = word.toUpperCase();
   const lower = word.toLowerCase();
-  const cap = word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  const cap   = word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
   const camel = toCamelCase(word);
   const snake = toSnakeCase(word);
   const pascal = toPascalCase(word);
@@ -58,18 +217,18 @@ function computeWordSuggestions(word: string): { label: string; value: string }[
   const hasSeparator = /-|_/.test(word);
 
   if (isIdentifier && (hasMixedCase || hasSeparator)) {
-    if (camel !== word) sugs.push({ label: 'camelCase', value: camel });
-    if (snake !== word) sugs.push({ label: 'snake_case', value: snake });
+    if (camel  !== word) sugs.push({ label: 'camelCase',  value: camel });
+    if (snake  !== word) sugs.push({ label: 'snake_case', value: snake });
     if (pascal !== word) sugs.push({ label: 'PascalCase', value: pascal });
-    if (kebab !== word) sugs.push({ label: 'kebab-case', value: kebab });
-    if (upper !== word) sugs.push({ label: 'UPPER', value: upper });
+    if (kebab  !== word) sugs.push({ label: 'kebab-case', value: kebab });
+    if (upper  !== word) sugs.push({ label: 'UPPER',      value: upper });
   } else {
     if (upper !== word) sugs.push({ label: 'UPPER', value: upper });
     if (lower !== word) sugs.push({ label: 'lower', value: lower });
     if (cap !== word && cap !== upper) sugs.push({ label: 'Capitalize', value: cap });
     if (isIdentifier && word.length > 3) {
-      if (camel !== word && camel !== lower) sugs.push({ label: 'camelCase', value: camel });
-      if (pascal !== word && pascal !== cap) sugs.push({ label: 'PascalCase', value: pascal });
+      if (camel  !== word && camel  !== lower) sugs.push({ label: 'camelCase',  value: camel  });
+      if (pascal !== word && pascal !== cap)   sugs.push({ label: 'PascalCase', value: pascal });
     }
   }
   return sugs.slice(0, 5);
@@ -80,7 +239,7 @@ interface WordPopup {
   x: number;
   y: number;
   startLine: number; startCol: number; endLine: number; endCol: number;
-  suggestions: { label: string; value: string }[];
+  suggestions: Suggestion[];
 }
 
 export function EditorArea() {
@@ -552,7 +711,9 @@ export function EditorArea() {
               const container = monacoContainerRef.current;
               if (!container) { setWordPopup(null); return; }
               const rect = container.getBoundingClientRect();
-              const suggestions = computeWordSuggestions(wordInfo.word);
+              const lang = getLanguage(activeFilePath);
+              const lineText = model.getLineContent(position.lineNumber);
+              const suggestions = computeContextSuggestions(wordInfo.word, lang, lineText);
               if (!suggestions.length) { setWordPopup(null); return; }
               setWordPopup({
                 word: wordInfo.word,
@@ -609,26 +770,38 @@ export function EditorArea() {
           />
         </div>
 
-        {/* Word suggestion popup */}
+        {/* Contextual suggestion popup */}
         {wordPopup && (
           <div
-            className="fixed z-50 flex items-center gap-1 bg-popover border border-border/80 rounded-lg shadow-xl px-1.5 py-1 pointer-events-auto"
+            className="fixed z-50 flex items-center gap-0.5 bg-popover/95 backdrop-blur border border-border/80 rounded-xl shadow-2xl px-1.5 py-1 pointer-events-auto"
             style={{
               left: wordPopup.x,
-              top: wordPopup.y - 4,
+              top: wordPopup.y - 6,
               transform: 'translateX(-50%) translateY(-100%)',
+              maxWidth: '92vw',
+              overflowX: 'auto',
             }}
             onMouseDown={(e) => e.preventDefault()}
           >
-            <span className="text-[10px] text-muted-foreground/60 px-1 font-mono border-r border-border/50 mr-0.5 pr-2 truncate max-w-[60px]">
+            <span className="text-[10px] text-muted-foreground/50 px-1.5 font-mono border-r border-border/40 mr-0.5 pr-2 truncate max-w-[54px] shrink-0">
               {wordPopup.word}
             </span>
-            {wordPopup.suggestions.map((s) => (
+            {wordPopup.suggestions.map((s, i) => (
               <button
-                key={s.label}
-                className="text-[11px] px-2 py-0.5 rounded-md hover:bg-primary/10 hover:text-primary font-mono transition-colors whitespace-nowrap"
+                key={`${s.label}-${i}`}
+                className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg hover:bg-primary/10 hover:text-primary font-mono transition-colors whitespace-nowrap shrink-0"
                 onClick={() => applyWordSuggestion(s.value, wordPopup)}
+                title={s.value !== s.label ? s.value : undefined}
               >
+                {s.color && s.color !== "transparent" && (
+                  <span
+                    className="w-3 h-3 rounded-sm border border-white/20 shrink-0 shadow-sm"
+                    style={{ backgroundColor: s.color }}
+                  />
+                )}
+                {s.color === "transparent" && (
+                  <span className="w-3 h-3 rounded-sm border border-dashed border-white/30 shrink-0" />
+                )}
                 {s.label}
               </button>
             ))}

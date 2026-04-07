@@ -17,7 +17,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem,
   SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight } from "lucide-react";
+import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AttachedMedia {
@@ -150,8 +150,25 @@ export function ChatPanel() {
   const [generatedImages, setGeneratedImages] = useState<{ url: string; prompt: string }[]>([]);
   // Optimistic message — shown immediately when user sends, before server responds
   const [pendingUserMsg, setPendingUserMsg] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDeleteSession = useCallback(async (sessionId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    await fetch(`/api/chat/sessions/${sessionId}`, { method: "DELETE" });
+    if (activeChatSessionId === sessionId) setActiveChatSessionId(null);
+    queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() });
+  }, [activeChatSessionId, setActiveChatSessionId, queryClient]);
+
+  const handleClearAll = useCallback(async () => {
+    if (!confirmClear) { setConfirmClear(true); return; }
+    await fetch("/api/chat/sessions", { method: "DELETE" });
+    setActiveChatSessionId(null);
+    setConfirmClear(false);
+    queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() });
+    toast({ title: "History cleared", description: "All chat sessions deleted" });
+  }, [confirmClear, setActiveChatSessionId, queryClient, toast]);
 
   const currentFileName = aiFileContextPath?.split("/").pop();
 
@@ -300,26 +317,68 @@ export function ChatPanel() {
   return (
     <div className="flex h-full w-full">
       {/* Sessions Sidebar */}
-      <div className="w-48 border-r border-border bg-card/50 flex-col hidden sm:flex">
-        <div className="p-2 border-b border-border flex justify-between items-center">
-          <span className="text-xs font-medium text-muted-foreground uppercase">History</span>
-          <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setActiveChatSessionId(null)}>
+      <div className="w-52 border-r border-border bg-card/50 flex-col hidden sm:flex">
+        <div className="px-2 py-1.5 border-b border-border flex items-center gap-1">
+          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex-1">History</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            title="New chat"
+            onClick={() => { setActiveChatSessionId(null); setConfirmClear(false); }}
+          >
             <Plus className="w-3.5 h-3.5" />
           </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={`h-6 w-6 transition-colors ${confirmClear ? "text-destructive bg-destructive/10 hover:bg-destructive/20" : "text-muted-foreground hover:text-destructive"}`}
+            title={confirmClear ? "Click again to confirm clear all" : "Clear all history"}
+            onClick={handleClearAll}
+            onBlur={() => setTimeout(() => setConfirmClear(false), 300)}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </Button>
         </div>
+
+        {confirmClear && (
+          <div className="mx-2 mt-1.5 px-2 py-1.5 rounded-md bg-destructive/10 border border-destructive/20 text-[10px] text-destructive text-center leading-snug">
+            Click 🗑 again to delete all sessions
+          </div>
+        )}
+
         <ScrollArea className="flex-1">
-          <div className="p-2 flex flex-col gap-1">
-            {(sessions as Array<{ id: string; title: string }> | undefined)?.map((session) => (
-              <button
-                key={session.id}
-                onClick={() => setActiveChatSessionId(session.id)}
-                className={`text-left px-2 py-1.5 text-xs rounded-md truncate transition-colors flex items-center gap-2
-                  ${activeChatSessionId === session.id ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:bg-accent"}`}
-              >
-                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{session.title}</span>
-              </button>
-            ))}
+          <div className="p-1.5 flex flex-col gap-0.5">
+            {!(sessions as Array<unknown> | undefined)?.length && (
+              <p className="text-[10px] text-muted-foreground/50 text-center py-4 px-2">No chats yet</p>
+            )}
+            {(sessions as Array<{ id: string; title: string; messageCount?: number }> | undefined)?.map((session) => {
+              const isActive = activeChatSessionId === session.id;
+              return (
+                <div
+                  key={session.id}
+                  className={`group flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-colors ${
+                    isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  }`}
+                  onClick={() => { setActiveChatSessionId(session.id); setConfirmClear(false); }}
+                >
+                  <MessageSquare className="w-3 h-3 shrink-0 opacity-60" />
+                  <span className="flex-1 truncate text-xs font-medium leading-tight">{session.title}</span>
+                  {session.messageCount != null && session.messageCount > 0 && (
+                    <span className="text-[9px] font-mono opacity-40 shrink-0 group-hover:opacity-0 transition-opacity">
+                      {session.messageCount}
+                    </span>
+                  )}
+                  <button
+                    className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive"
+                    title="Delete session"
+                    onClick={(e) => { void handleDeleteSession(session.id, e); }}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </ScrollArea>
       </div>

@@ -96,6 +96,12 @@ router.get("/chat/sessions/:sessionId", async (req, res): Promise<void> => {
   res.json(GetChatSessionResponse.parse(result));
 });
 
+router.delete("/chat/sessions", async (req, res): Promise<void> => {
+  await db.delete(chatMessagesTable);
+  await db.delete(chatSessionsTable);
+  res.sendStatus(204);
+});
+
 router.delete("/chat/sessions/:sessionId", async (req, res): Promise<void> => {
   const raw = Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId;
   const params = DeleteChatSessionParams.safeParse({ sessionId: raw });
