@@ -172,19 +172,19 @@ export function EditorArea() {
             >
               {isActive && <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary" />}
               {file.isVps && <Server className="w-3 h-3 text-emerald-400 shrink-0" />}
-              <span className="truncate max-w-[200px]">{file.path.split("/").pop()}</span>
-              <div className="flex items-center w-4 h-4 justify-center">
-                {file.isDirty ? (
-                  <Circle className="w-2 h-2 fill-primary text-primary" />
-                ) : (
-                  <button
-                    className="opacity-0 group-hover:opacity-100 hover:bg-muted p-0.5 rounded-sm transition-all"
-                    onClick={(e) => { e.stopPropagation(); closeFile(file.path); }}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+              <span className="truncate max-w-[160px] flex items-center gap-1">
+                {file.path.split("/").pop()}
+                {file.isDirty && (
+                  <Circle className="w-1.5 h-1.5 fill-primary text-primary shrink-0" />
                 )}
-              </div>
+              </span>
+              <button
+                className="ml-0.5 p-0.5 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+                onClick={(e) => { e.stopPropagation(); closeFile(file.path); }}
+                title="Close"
+              >
+                <X className="w-3 h-3" />
+              </button>
             </div>
           );
         })}

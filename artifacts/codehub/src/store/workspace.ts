@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
 
 export interface OpenFile {
   path: string;
@@ -58,68 +59,88 @@ export interface WorkspaceState {
   saveVpsFile: (path: string, content: string) => void;
 }
 
-export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
-  activeTab: 'editor',
-  setActiveTab: (tab) => set({ activeTab: tab }),
-  openFiles: [],
-  activeFilePath: null,
-  openFile: (path, isVps = false) => set((state) => {
-    if (state.openFiles.find(f => f.path === path)) {
-      return { activeFilePath: path };
+export const useWorkspaceStore = create<WorkspaceState>()(
+  persist(
+    (set, get) => ({
+      activeTab: 'editor',
+      setActiveTab: (tab) => set({ activeTab: tab }),
+      openFiles: [],
+      activeFilePath: null,
+      openFile: (path, isVps = false) => set((state) => {
+        if (state.openFiles.find(f => f.path === path)) {
+          return { activeFilePath: path };
+        }
+        return {
+          openFiles: [...state.openFiles, { path, isVps }],
+          activeFilePath: path,
+        };
+      }),
+      closeFile: (path) => set((state) => {
+        const nextFiles = state.openFiles.filter(f => f.path !== path);
+        return {
+          openFiles: nextFiles,
+          activeFilePath: state.activeFilePath === path ? (nextFiles[nextFiles.length - 1]?.path ?? null) : state.activeFilePath,
+        };
+      }),
+      setFileDirty: (path, isDirty) => set((state) => ({
+        openFiles: state.openFiles.map(f => f.path === path ? { ...f, isDirty } : f)
+      })),
+      bottomPanelTab: 'chat',
+      setBottomPanelTab: (tab) => set({ bottomPanelTab: tab }),
+      isSidebarOpen: true,
+      setSidebarOpen: (open) => set({ isSidebarOpen: open }),
+      isBottomPanelOpen: true,
+      setBottomPanelOpen: (open) => set({ isBottomPanelOpen: open }),
+      selectedModel: '',
+      setSelectedModel: (model) => set({ selectedModel: model }),
+      activeChatSessionId: null,
+      setActiveChatSessionId: (id) => set({ activeChatSessionId: id }),
+      githubConnected: false,
+      setGithubConnected: (v) => set({ githubConnected: v }),
+      sidebarTab: 'explorer',
+      setSidebarTab: (tab) => set({ sidebarTab: tab }),
+      aiFileContext: null,
+      aiFileContextPath: null,
+      setAiFileContext: (content, path) => set({ aiFileContext: content, aiFileContextPath: path }),
+      showInlineAi: false,
+      inlineAiSelection: null,
+      setInlineAi: (show, selection = null) => set({ showInlineAi: show, inlineAiSelection: selection }),
+      // VPS — not persisted (connections don't survive refresh)
+      vpsConnected: false,
+      vpsHost: null,
+      vpsFiles: [],
+      vpsFileContents: {},
+      vpsSendMessage: null,
+      setVpsConnected: (connected, host = null) => set({ vpsConnected: connected, vpsHost: host }),
+      setVpsFiles: (files) => set({ vpsFiles: files }),
+      setVpsFileContent: (path, content) => set((state) => ({
+        vpsFileContents: { ...state.vpsFileContents, [path]: content }
+      })),
+      setVpsSendMessage: (fn) => set({ vpsSendMessage: fn }),
+      requestVpsFile: (path) => {
+        const { vpsSendMessage } = get();
+        vpsSendMessage?.({ type: 'vps_read_file', path });
+      },
+      saveVpsFile: (path, content) => {
+        const { vpsSendMessage } = get();
+        vpsSendMessage?.({ type: 'vps_write_file', path, content });
+      },
+    }),
+    {
+      name: 'codehub-workspace',
+      storage: createJSONStorage(() => localStorage),
+      // Only persist the fields that make sense across sessions
+      partialize: (state) => ({
+        openFiles: state.openFiles.map(f => ({ path: f.path, isVps: f.isVps })), // strip isDirty on restore
+        activeFilePath: state.activeFilePath,
+        activeTab: state.activeTab,
+        bottomPanelTab: state.bottomPanelTab,
+        selectedModel: state.selectedModel,
+        activeChatSessionId: state.activeChatSessionId,
+        sidebarTab: state.sidebarTab,
+        isSidebarOpen: state.isSidebarOpen,
+        isBottomPanelOpen: state.isBottomPanelOpen,
+      }),
     }
-    return {
-      openFiles: [...state.openFiles, { path, isVps }],
-      activeFilePath: path,
-    };
-  }),
-  closeFile: (path) => set((state) => {
-    const nextFiles = state.openFiles.filter(f => f.path !== path);
-    return {
-      openFiles: nextFiles,
-      activeFilePath: state.activeFilePath === path ? (nextFiles[0]?.path || null) : state.activeFilePath,
-    };
-  }),
-  setFileDirty: (path, isDirty) => set((state) => ({
-    openFiles: state.openFiles.map(f => f.path === path ? { ...f, isDirty } : f)
-  })),
-  bottomPanelTab: 'chat',
-  setBottomPanelTab: (tab) => set({ bottomPanelTab: tab }),
-  isSidebarOpen: true,
-  setSidebarOpen: (open) => set({ isSidebarOpen: open }),
-  isBottomPanelOpen: true,
-  setBottomPanelOpen: (open) => set({ isBottomPanelOpen: open }),
-  selectedModel: '',
-  setSelectedModel: (model) => set({ selectedModel: model }),
-  activeChatSessionId: null,
-  setActiveChatSessionId: (id) => set({ activeChatSessionId: id }),
-  githubConnected: false,
-  setGithubConnected: (v) => set({ githubConnected: v }),
-  sidebarTab: 'explorer',
-  setSidebarTab: (tab) => set({ sidebarTab: tab }),
-  aiFileContext: null,
-  aiFileContextPath: null,
-  setAiFileContext: (content, path) => set({ aiFileContext: content, aiFileContextPath: path }),
-  showInlineAi: false,
-  inlineAiSelection: null,
-  setInlineAi: (show, selection = null) => set({ showInlineAi: show, inlineAiSelection: selection }),
-  // VPS
-  vpsConnected: false,
-  vpsHost: null,
-  vpsFiles: [],
-  vpsFileContents: {},
-  vpsSendMessage: null,
-  setVpsConnected: (connected, host = null) => set({ vpsConnected: connected, vpsHost: host }),
-  setVpsFiles: (files) => set({ vpsFiles: files }),
-  setVpsFileContent: (path, content) => set((state) => ({
-    vpsFileContents: { ...state.vpsFileContents, [path]: content }
-  })),
-  setVpsSendMessage: (fn) => set({ vpsSendMessage: fn }),
-  requestVpsFile: (path) => {
-    const { vpsSendMessage } = get();
-    vpsSendMessage?.({ type: 'vps_read_file', path });
-  },
-  saveVpsFile: (path, content) => {
-    const { vpsSendMessage } = get();
-    vpsSendMessage?.({ type: 'vps_write_file', path, content });
-  },
-}));
+  )
+);
