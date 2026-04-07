@@ -63,6 +63,12 @@ function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) 
           )}
           {isDir ? <Folder className="w-4 h-4 text-blue-500" /> : getFileIcon(item.name)}
           <span className="truncate flex-1">{item.name}</span>
+          {/* Modified file badge */}
+          {!isDir && /\.modified\.[^.]+$/.test(item.name) && (
+            <span className="shrink-0 text-[9px] font-semibold px-1 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/20 leading-none">
+              MOD
+            </span>
+          )}
 
           {/* AI quick-ask on hover (files only) */}
           {!isDir && (

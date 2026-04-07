@@ -26,6 +26,7 @@ import {
   Terminal as TerminalIcon,
   X,
   FolderTree,
+  CornerDownLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/store/workspace";
@@ -68,12 +69,32 @@ export function TerminalPanel() {
   const [form, setForm] = useState({
     host: "", port: "22", username: "root", password: "", privateKey: "",
   });
+  const [mobileInput, setMobileInput] = useState("");
+  const mobileInputRef = useRef<HTMLInputElement>(null);
 
   const sendMsg = useCallback((obj: object) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(obj));
     }
   }, []);
+
+  const sendToTerminal = useCallback((data: string) => {
+    if (xtermRef.current) {
+      xtermRef.current.input(data, false);
+    } else {
+      sendMsg({ type: MSG.DATA, data });
+    }
+  }, [sendMsg]);
+
+  const handleMobileSubmit = useCallback(() => {
+    if (!mobileInput) {
+      sendToTerminal("\r");
+    } else {
+      sendToTerminal(mobileInput + "\r");
+      setMobileInput("");
+    }
+    mobileInputRef.current?.focus();
+  }, [mobileInput, sendToTerminal]);
 
   // Focus the xterm helper textarea directly (needed for mobile keyboard)
   const focusTerminal = useCallback(() => {
@@ -271,14 +292,66 @@ export function TerminalPanel() {
         </button>
       </div>
 
-      {/* xterm container — touch/click both focus the hidden textarea for mobile keyboard */}
+      {/* xterm container */}
       <div
         className="flex-1 min-h-0 p-1 overflow-hidden"
         ref={termRef}
         onClick={focusTerminal}
-        onTouchEnd={(e) => { e.preventDefault(); focusTerminal(); }}
-        style={{ touchAction: 'none' }}
       />
+
+      {/* Mobile keyboard input bar — always visible on touch devices */}
+      <div className="md:hidden shrink-0 border-t border-white/10 bg-[#161b22]">
+        {/* Shortcut keys row */}
+        <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto hide-scrollbar">
+          {[
+            { label: "Tab", data: "\t" },
+            { label: "Ctrl+C", data: "\x03" },
+            { label: "Ctrl+D", data: "\x04" },
+            { label: "Esc", data: "\x1b" },
+            { label: "↑", data: "\x1b[A" },
+            { label: "↓", data: "\x1b[B" },
+            { label: "←", data: "\x1b[D" },
+            { label: "→", data: "\x1b[C" },
+            { label: "Home", data: "\x1b[H" },
+            { label: "End", data: "\x1b[F" },
+          ].map(({ label, data }) => (
+            <button
+              key={label}
+              className="shrink-0 px-2.5 py-1 rounded text-[11px] font-mono text-white/70 bg-white/5 hover:bg-white/10 active:bg-white/15 border border-white/10 transition-colors"
+              onMouseDown={(e) => { e.preventDefault(); sendToTerminal(data); }}
+              onTouchStart={(e) => { e.preventDefault(); sendToTerminal(data); }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* Text input row */}
+        <div className="flex items-center gap-1.5 px-2 pb-2">
+          <input
+            ref={mobileInputRef}
+            type="text"
+            className="flex-1 h-9 rounded-lg bg-white/5 border border-white/10 px-3 text-sm text-white font-mono placeholder:text-white/30 focus:outline-none focus:border-purple-500/50 focus:bg-white/8"
+            placeholder="Type command…"
+            value={mobileInput}
+            onChange={e => setMobileInput(e.target.value)}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            onKeyDown={e => {
+              if (e.key === "Enter") { e.preventDefault(); handleMobileSubmit(); }
+            }}
+          />
+          <button
+            className="h-9 w-9 rounded-lg bg-purple-600 hover:bg-purple-500 active:bg-purple-700 flex items-center justify-center shrink-0 transition-colors"
+            onMouseDown={(e) => { e.preventDefault(); handleMobileSubmit(); }}
+            onTouchStart={(e) => { e.preventDefault(); handleMobileSubmit(); }}
+          >
+            <CornerDownLeft className="w-4 h-4 text-white" />
+          </button>
+        </div>
+      </div>
 
       {/* SSH Dialog */}
       <Dialog open={showSshDialog} onOpenChange={setShowSshDialog}>

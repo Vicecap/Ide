@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import Editor from "@monaco-editor/react";
 import { useWorkspaceStore } from "@/store/workspace";
-import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey } from "@workspace/api-client-react";
+import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey, getListFilesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe } from "lucide-react";
+import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe, FilePlus2 } from "lucide-react";
 import { useTheme } from "@/App";
 import { Button } from "@/components/ui/button";
 import { AiDropdown } from "@/components/AiDropdown";
@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
 
 function getLanguage(path: string | null): string {
   if (!path) return "plaintext";
@@ -245,6 +246,7 @@ interface WordPopup {
 export function EditorArea() {
   const { openFiles, activeFilePath, closeFile, openFile, setFileDirty, setAiFileContext, vpsFileContents, saveVpsFile } = useWorkspaceStore();
   const { theme } = useTheme();
+  const { toast } = useToast();
   const queryClient = useQueryClient();
   const editorRef = useRef<unknown>(null);
   const monacoRef = useRef<unknown>(null);
@@ -305,7 +307,44 @@ export function EditorArea() {
 
   const { mutate: saveFile, isPending: isSaving } = useSaveFileContent();
   const [localContent, setLocalContent] = useState("");
+  const [isSavingCopy, setIsSavingCopy] = useState(false);
   const initializedForPath = useRef<string | null>(null);
+
+  const handleSaveCopy = useCallback(async () => {
+    if (!activeFilePath) return;
+    setIsSavingCopy(true);
+    const lastDot = activeFilePath.lastIndexOf(".");
+    const lastSlash = activeFilePath.lastIndexOf("/");
+    const modifiedPath = lastDot > lastSlash
+      ? activeFilePath.slice(0, lastDot) + ".modified" + activeFilePath.slice(lastDot)
+      : activeFilePath + ".modified";
+    try {
+      // Try to create first; if file already exists, overwrite via PUT
+      let res = await fetch("/api/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: modifiedPath, content: localContent }),
+      });
+      if (!res.ok) {
+        // File likely already exists — update content instead
+        res = await fetch("/api/files/content", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: modifiedPath, content: localContent }),
+        });
+      }
+      if (res.ok) {
+        queryClient.invalidateQueries({ queryKey: getListFilesQueryKey() });
+        toast({ title: "Modified copy saved", description: modifiedPath.split("/").pop() });
+      } else {
+        toast({ title: "Save failed", description: await res.text(), variant: "destructive" });
+      }
+    } catch (err) {
+      toast({ title: "Save failed", description: String(err), variant: "destructive" });
+    } finally {
+      setIsSavingCopy(false);
+    }
+  }, [activeFilePath, localContent, queryClient, toast]);
 
   // For regular files — load from API
   useEffect(() => {
@@ -470,14 +509,32 @@ export function EditorArea() {
               <TooltipContent side="bottom" className="text-xs">Word wrap</TooltipContent>
             </Tooltip>
 
-            {/* Copy file */}
+            {/* Copy file content to clipboard */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground" onClick={handleCopyFile}>
                   {copied ? <CheckCheck className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-xs">Copy file</TooltipContent>
+              <TooltipContent side="bottom" className="text-xs">Copy to clipboard</TooltipContent>
+            </Tooltip>
+
+            {/* Save Modified Copy */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 text-muted-foreground hover:text-amber-400 transition-colors"
+                  onClick={() => void handleSaveCopy()}
+                  disabled={isSavingCopy}
+                >
+                  {isSavingCopy ? <Loader2 className="w-3 h-3 animate-spin" /> : <FilePlus2 className="w-3 h-3" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="text-xs">
+                Save modified copy <span className="opacity-60">({fileName.replace(/(\.[^.]+)$/, ".modified$1")})</span>
+              </TooltipContent>
             </Tooltip>
 
             {/* Live preview */}

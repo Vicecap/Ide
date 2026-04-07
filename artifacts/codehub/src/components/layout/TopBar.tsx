@@ -3,7 +3,7 @@ import { useTheme } from "@/App";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useListModels } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, Play, Menu, Code2, Github, CheckCircle2, Search, ChevronDown } from "lucide-react";
+import { Moon, Sun, Play, Menu, Code2, Github, CheckCircle2, Search, ChevronDown, Globe } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { AiDropdown } from "@/components/AiDropdown";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -171,6 +171,22 @@ export function TopBar() {
           <TooltipContent className="text-xs">
             {githubConnected ? "GitHub connected — click to view repos" : "Connect your GitHub account"}
           </TooltipContent>
+        </Tooltip>
+
+        {/* Project Preview */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-emerald-400 transition-colors"
+              onClick={() => window.open("/api/files/serve/", "_blank")}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Preview</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent className="text-xs">Open project preview in new tab</TooltipContent>
         </Tooltip>
 
         {/* Deploy */}
