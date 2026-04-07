@@ -17,7 +17,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem,
   SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
+import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2, History } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AttachedMedia {
@@ -148,9 +148,9 @@ export function ChatPanel() {
   const [chatMode, setChatMode] = useState<"normal" | "thinking" | "code" | "search">("normal");
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [generatedImages, setGeneratedImages] = useState<{ url: string; prompt: string }[]>([]);
-  // Optimistic message — shown immediately when user sends, before server responds
   const [pendingUserMsg, setPendingUserMsg] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [showMobileHistory, setShowMobileHistory] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -189,6 +189,18 @@ export function ChatPanel() {
     if (!models || !selectedModel) return null;
     return (models as Array<{ id: string; vision?: boolean }>).find((m) => m.id === selectedModel);
   }, [models, selectedModel]);
+
+  // Auto-select the most recent session when sessions first load
+  // and no session is already active (e.g. on first open / page refresh)
+  const autoSelectedRef = useRef(false);
+  useEffect(() => {
+    if (autoSelectedRef.current) return;
+    const list = sessions as Array<{ id: string }> | undefined;
+    if (list && list.length > 0 && !activeChatSessionId) {
+      autoSelectedRef.current = true;
+      setActiveChatSessionId(list[0].id); // list[0] is most recent (API returns DESC)
+    }
+  }, [sessions, activeChatSessionId, setActiveChatSessionId]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -384,9 +396,64 @@ export function ChatPanel() {
       </div>
 
       {/* Chat Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 relative">
+        {/* Mobile History Overlay — slide in from left on small screens */}
+        {showMobileHistory && (
+          <div className="sm:hidden absolute inset-0 z-30 flex flex-col bg-card">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+              <History className="w-4 h-4 text-primary" />
+              <span className="text-sm font-semibold flex-1">Chat History</span>
+              <button
+                className="text-xs px-2 py-1 rounded border border-primary/30 text-primary hover:bg-primary/10 flex items-center gap-1"
+                onClick={() => { setActiveChatSessionId(null); setShowMobileHistory(false); }}
+              >
+                <Plus className="w-3 h-3" /> New Chat
+              </button>
+              <button onClick={() => setShowMobileHistory(false)} className="p-1 text-muted-foreground hover:text-foreground">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ScrollArea className="flex-1">
+              <div className="p-2 flex flex-col gap-1">
+                {!(sessions as Array<unknown> | undefined)?.length && (
+                  <p className="text-xs text-muted-foreground text-center py-8">No chats yet</p>
+                )}
+                {(sessions as Array<{ id: string; title: string; messageCount?: number }> | undefined)?.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`group flex items-center gap-2 px-3 py-2.5 rounded-lg cursor-pointer transition-colors ${activeChatSessionId === s.id ? "bg-primary/10 text-primary" : "hover:bg-accent text-foreground"}`}
+                    onClick={() => { setActiveChatSessionId(s.id); setShowMobileHistory(false); }}
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0 opacity-50" />
+                    <span className="flex-1 text-sm truncate">{s.title}</span>
+                    {s.messageCount != null && s.messageCount > 0 && (
+                      <span className="text-xs opacity-40 font-mono shrink-0">{s.messageCount}</span>
+                    )}
+                    <button
+                      className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-opacity"
+                      onClick={(e) => { void handleDeleteSession(s.id, e); }}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          </div>
+        )}
+
         {/* Model + context bar */}
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-card/30 flex-wrap">
+          {/* Mobile-only History button */}
+          <button
+            className="sm:hidden flex items-center gap-1 h-7 px-2 rounded text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors border border-border/50"
+            onClick={() => setShowMobileHistory(true)}
+            title="Chat history"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span className="text-[10px]">History</span>
+          </button>
+
           {models && (
             <Select value={selectedModel || ""} onValueChange={setSelectedModel}>
               <SelectTrigger className="h-7 text-xs w-[180px] border-dashed">

@@ -135,7 +135,7 @@ export function Sidebar() {
   const filteredFiles = files?.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="w-64 border-r border-border bg-sidebar flex flex-col h-full">
+    <div className="w-full md:w-64 md:border-r border-border bg-sidebar flex flex-col h-full">
       {/* Tab selector */}
       <div className="flex border-b border-border">
         <Tooltip>

@@ -39,8 +39,10 @@ const sendError = (ws: WebSocket, data: string) => send(ws, { type: MSG.ERROR, d
 
 function spawnLocalShell(ws: WebSocket) {
   sendStatus(ws, "\r\n\x1b[32m✓ Local shell ready\x1b[0m\r\n");
-  const shell = spawn("bash", ["--login"], {
-    env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+  // Use `script` to create a real PTY for the shell so keyboard echo works correctly.
+  // -q = quiet (no typescript header), -e = exit code passthrough, /dev/null = discard recording.
+  const shell = spawn("script", ["-q", "-e", "-c", "bash --login", "/dev/null"], {
+    env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", PS1: "\\u@\\h:\\w\\$ " },
     stdio: ["pipe", "pipe", "pipe"],
   });
   shell.stdout.on("data", (c: Buffer) => sendData(ws, c.toString("utf8")));

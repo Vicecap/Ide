@@ -393,7 +393,7 @@ export function TerminalPanel() {
         }
         setShowSshDialog(open);
       }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Server className="w-4 h-4 text-primary" />
