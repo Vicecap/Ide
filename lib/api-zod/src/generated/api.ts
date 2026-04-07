@@ -62,6 +62,8 @@ export const ListModelsByProviderResponse = zod.array(
 /**
  * @summary Send a chat message to AI
  */
+export const ChatMode = zod.enum(["normal", "thinking", "code", "search"]);
+
 export const SendChatMessageBody = zod.object({
   sessionId: zod.string().optional(),
   model: zod.string(),
@@ -69,15 +71,39 @@ export const SendChatMessageBody = zod.object({
   systemPrompt: zod.string().optional(),
   codeContext: zod.string().optional(),
   images: zod.array(zod.string()).optional(),
+  mode: ChatMode.optional(),
 });
 
 export const SendChatMessageResponse = zod.object({
   id: zod.string(),
   sessionId: zod.string().optional(),
   content: zod.string(),
+  reasoning: zod.string().optional(),
   model: zod.string(),
   tokens: zod.number().optional(),
   createdAt: zod.string(),
+});
+
+export const GenerateImageBody = zod.object({
+  prompt: zod.string(),
+  model: zod.string().optional(),
+  n: zod.number().optional(),
+  size: zod.string().optional(),
+});
+
+export const GenerateImageResponse = zod.object({
+  url: zod.string(),
+  revisedPrompt: zod.string().optional(),
+});
+
+export const GenerateVideoBody = zod.object({
+  prompt: zod.string(),
+  model: zod.string().optional(),
+});
+
+export const GenerateVideoResponse = zod.object({
+  url: zod.string().optional(),
+  message: zod.string().optional(),
 });
 
 /**

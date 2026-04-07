@@ -22,21 +22,22 @@ scripts/            → Post-merge setup scripts
 - **Frontend**: React 18, Vite, TailwindCSS, shadcn/ui, Zustand, Monaco Editor, xterm.js
 - **Backend**: Express.js, Fastify-style logging (pino), WebSocket (ws), ssh2
 - **Database**: PostgreSQL via Drizzle ORM
-- **AI**: External API at `http://145.223.69.146:3016` — 185+ models (OpenAI, Anthropic, Google, Alibaba, etc.)
+- **AI**: External API at `http://145.223.69.146:3016` — 43 models across groq/cerebras/qwen providers
 - **State**: Zustand store at `artifacts/codehub/src/store/workspace.ts`
 
 ## Key Features
 
 ### AI Chat (`/api/chat`)
-- 185+ AI models selectable per conversation, grouped by provider
+- 43 AI models selectable per conversation, grouped by provider (groq / cerebras / qwen)
+- **Modes**: Normal / Think (🧠 deep reasoning) / Code (💻) / Search (🔍) — buttons in model bar
+- **Thinking mode**: shows collapsible `Reasoning` block in purple above the answer
 - File context: open file is automatically attached to messages (toggleable)
-- **Image/video upload**: paperclip button → FileReader → base64 → sent in OpenAI vision format
-  - Vision models flagged with eye icon; up to 10MB per file
-  - Images: sent as `{ type: "image_url", image_url: { url: "data:..." } }` to external API
-  - Videos: filename appended to message text (video not sent to API)
-- Session history stored in PostgreSQL
+- **Image/video upload**: paperclip button → FileReader → base64 → sent to AI
+- **Image generation**: wand button (🪄) → POST `/api/generate/image` → shows CDN image in chat input area
+- Session history stored in PostgreSQL; `[REASONING]...[/REASONING]` prefix stores thinking content
 - Code blocks in AI responses rendered with syntax highlighting
-- Streaming not yet implemented — single response per message
+- Model health tracking: green/amber/grey dots in model picker (live, updated per request)
+- Error responses detected and shown as amber warning card instead of confusing generic text
 
 ### Monaco Editor
 - Full VS Code-style code editor with syntax highlighting
@@ -72,10 +73,31 @@ scripts/            → Post-merge setup scripts
 
 Base URL: `http://145.223.69.146:3016`
 
-- `GET /api/models` → `{ total: number, models: Model[] }` — list available models
-- `POST /api/chat` → plain text response — send chat message
-  - Body: `{ model: string, messages: ChatMessage[] }`
-  - Some models support vision: `{ type: "image_url", image_url: { url: "data:..." } }`
+| Feature | Endpoint |
+|---------|----------|
+| Models | `GET /models` |
+| Chat | `POST /chat/completions` |
+| Image Gen | `POST /images/generations` |
+| Video Gen | `POST /videos/generations` |
+
+### Chat (`/chat/completions`)
+- Body: `{ model, messages, mode? }` — `mode` is one of `thinking`, `code`, `search`
+- Response: `{ provider, model, reply, reasoning }` — custom format (NOT OpenAI choices)
+- 43 models: groq (18), qwen (20+), cerebras (2+)
+- All models return empty `reply` or error strings when unavailable — server detects and wraps as `[MODEL_ERROR]`
+
+### Image Generation (`/images/generations`)
+- Body: `{ prompt, model="qwen-image", n=1, size? }`
+- Response: `{ created, data: [{ url, revised_prompt }] }` — CDN URL to generated image
+
+### Video Generation (`/videos/generations`)
+- Body: `{ prompt, model="qwen-video" }`
+- Slow / may timeout; response TBD
+
+### AI Modes
+- `thinking` — deep reasoning (returns `reasoning` field)
+- `code` — coding-focused tools
+- `search` — web search augmented
 
 ## Database Schema
 

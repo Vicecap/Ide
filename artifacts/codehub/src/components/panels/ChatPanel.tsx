@@ -17,7 +17,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem,
   SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video } from "lucide-react";
+import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AttachedMedia {
@@ -48,6 +48,27 @@ function MediaPreview({ media, onRemove }: { media: AttachedMedia; onRemove: () 
   );
 }
 
+function ReasoningBlock({ text }: { text: string }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className="mb-2 border border-purple-500/20 rounded-lg overflow-hidden text-xs">
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center gap-1.5 px-3 py-2 bg-purple-500/10 text-purple-300 hover:bg-purple-500/15 transition-colors"
+      >
+        <Brain className="w-3 h-3 shrink-0" />
+        <span className="font-medium">Reasoning</span>
+        {open ? <ChevronDown className="w-3 h-3 ml-auto" /> : <ChevronRight className="w-3 h-3 ml-auto" />}
+      </button>
+      {open && (
+        <div className="px-3 py-2 bg-purple-500/5 text-purple-200/70 whitespace-pre-wrap leading-relaxed">
+          {text}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MessageContent({ content }: { content: string }) {
   // Handle model error sentinel
   if (content.startsWith("[MODEL_ERROR]")) {
@@ -60,10 +81,20 @@ function MessageContent({ content }: { content: string }) {
     );
   }
 
+  // Extract reasoning stored with [REASONING]...[/REASONING] prefix
+  let reasoning: string | null = null;
+  let mainContent = content;
+  const reasonMatch = content.match(/^\[REASONING\]([\s\S]*?)\[\/REASONING\]([\s\S]*)$/);
+  if (reasonMatch) {
+    reasoning = reasonMatch[1];
+    mainContent = reasonMatch[2];
+  }
+
   // Detect and render code blocks
-  const parts = content.split(/(```[\s\S]*?```)/g);
+  const parts = mainContent.split(/(```[\s\S]*?```)/g);
   return (
     <div className="space-y-1.5">
+      {reasoning && <ReasoningBlock text={reasoning} />}
       {parts.map((part, i) => {
         if (part.startsWith("```")) {
           const lines = part.slice(3).split("\n");
@@ -114,6 +145,9 @@ export function ChatPanel() {
   const [input, setInput] = useState("");
   const [attachFile, setAttachFile] = useState(true);
   const [attachedMedia, setAttachedMedia] = useState<AttachedMedia[]>([]);
+  const [chatMode, setChatMode] = useState<"normal" | "thinking" | "code" | "search">("normal");
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [generatedImages, setGeneratedImages] = useState<{ url: string; prompt: string }[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -174,6 +208,29 @@ export function ChatPanel() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [toast]);
 
+  const handleGenerateImage = async () => {
+    if (!input.trim()) return;
+    setIsGeneratingImage(true);
+    try {
+      const r = await fetch("/api/generate/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: input.trim() }),
+      });
+      const data = await r.json() as { url?: string; error?: string };
+      if (data.url) {
+        setGeneratedImages(prev => [{ url: data.url!, prompt: input.trim() }, ...prev]);
+        setInput("");
+      } else {
+        toast({ title: "Image generation failed", description: data.error || "Unknown error", variant: "destructive" });
+      }
+    } catch {
+      toast({ title: "Image generation failed", description: "Could not reach the image service", variant: "destructive" });
+    } finally {
+      setIsGeneratingImage(false);
+    }
+  };
+
   const handleSend = () => {
     if ((!input.trim() && !attachedMedia.length) || !selectedModel) return;
 
@@ -195,6 +252,7 @@ export function ChatPanel() {
             sessionId,
             codeContext: effectiveContext,
             images: imageUrls.length ? imageUrls : undefined,
+            mode: chatMode !== "normal" ? chatMode : undefined,
           } as Parameters<typeof sendMessage>[0]["data"],
         },
         {
@@ -301,6 +359,31 @@ export function ChatPanel() {
             </Select>
           )}
 
+          {/* Mode selector */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                { id: "normal", label: "Normal", icon: null },
+                { id: "thinking", label: "Think", icon: <Brain className="w-3 h-3" /> },
+                { id: "code", label: "Code", icon: <Code2 className="w-3 h-3" /> },
+                { id: "search", label: "Search", icon: <Search className="w-3 h-3" /> },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                onClick={() => setChatMode(m.id)}
+                className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${
+                  chatMode === m.id
+                    ? "bg-primary/15 text-primary border border-primary/30"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {m.icon}
+                {m.label}
+              </button>
+            ))}
+          </div>
+
           {aiFileContext && currentFileName && (
             <button
               onClick={() => setAttachFile(!attachFile)}
@@ -310,12 +393,6 @@ export function ChatPanel() {
               <span className="truncate max-w-[100px]">{currentFileName}</span>
               {attachFile && <X className="w-2.5 h-2.5 ml-0.5" />}
             </button>
-          )}
-
-          {selectedModelData && (selectedModelData as { vision?: boolean }).vision && (
-            <span className="text-xs text-primary/60 flex items-center gap-1 ml-auto">
-              <ImageIcon className="w-3 h-3" /> Vision enabled
-            </span>
           )}
         </div>
 
@@ -389,6 +466,29 @@ export function ChatPanel() {
             </div>
           )}
 
+          {/* Generated images */}
+          {generatedImages.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-2">
+              {generatedImages.map((img, i) => (
+                <div key={i} className="relative group">
+                  <img
+                    src={img.url}
+                    alt={img.prompt}
+                    className="h-24 w-24 object-cover rounded-lg border border-border cursor-pointer hover:border-primary/50 transition-colors"
+                    onClick={() => window.open(img.url, "_blank")}
+                    title={img.prompt}
+                  />
+                  <button
+                    className="absolute top-0.5 right-0.5 bg-black/60 rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                    onClick={() => setGeneratedImages(prev => prev.filter((_, j) => j !== i))}
+                  >
+                    <X className="w-2.5 h-2.5 text-white" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="relative max-w-3xl mx-auto">
             <div className="flex items-end gap-2">
               {/* File attach button */}
@@ -399,6 +499,21 @@ export function ChatPanel() {
                 title="Attach image or video"
               >
                 <Paperclip className="w-4 h-4" />
+              </button>
+
+              {/* Image generate button */}
+              <button
+                type="button"
+                onClick={handleGenerateImage}
+                disabled={isGeneratingImage || !input.trim()}
+                className="shrink-0 mb-1 text-muted-foreground hover:text-primary transition-colors disabled:opacity-30"
+                title="Generate image from prompt"
+              >
+                {isGeneratingImage ? (
+                  <Wand2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Wand2 className="w-4 h-4" />
+                )}
               </button>
 
               <input
@@ -416,8 +531,8 @@ export function ChatPanel() {
                 onKeyDown={handleKeyDown}
                 placeholder={
                   attachFile && currentFileName
-                    ? `Ask about ${currentFileName}…`
-                    : "Ask anything… (Shift+Enter for newline)"
+                    ? `Ask about ${currentFileName}… (🪄 to generate image)`
+                    : "Ask anything… (🪄 to generate image, Shift+Enter for newline)"
                 }
                 className="min-h-[60px] max-h-[200px] resize-none pr-12 text-sm bg-background flex-1"
               />
