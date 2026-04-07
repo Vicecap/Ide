@@ -194,8 +194,14 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
             shellProc = spawnLocalShell(ws);
           });
 
+          // Auto-respond to keyboard-interactive challenges (e.g. password prompt via PAM)
+          sshClient.on("keyboard-interactive", (_name, _instr, _lang, prompts, finish) => {
+            finish(prompts.map(() => password ?? ""));
+          });
+
           const cfg: import("ssh2").ConnectConfig = {
-            host, port: p, username, readyTimeout: 20000,
+            host, port: p, username, readyTimeout: 25000,
+            tryKeyboard: true,
             // Accept any host key — avoids "host key verification failed" on first connect
             hostVerifier: () => true,
             // Support broad range of algorithms for compatibility with all VPS distros
