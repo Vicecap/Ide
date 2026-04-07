@@ -27,6 +27,8 @@ import {
   X,
   FolderTree,
   CornerDownLeft,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/store/workspace";
@@ -65,6 +67,13 @@ export function TerminalPanel() {
   const [showSshDialog, setShowSshDialog] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [connectOk, setConnectOk] = useState(false);
+
+  // Refs for detecting SSH success/error inside ws.onmessage closures (avoid stale state)
+  const connectingVpsRef = useRef(false);
+  const pendingLabelRef = useRef("");
+  const pendingHostRef = useRef("");
 
   const [form, setForm] = useState({
     host: "", port: "22", username: "root", password: "", privateKey: "",
@@ -78,12 +87,10 @@ export function TerminalPanel() {
     }
   }, []);
 
+  // Always send directly via WebSocket — xterm.input() only echoes locally,
+  // the shell/SSH never sees it. The PTY/SSH stream echoes it back to xterm.
   const sendToTerminal = useCallback((data: string) => {
-    if (xtermRef.current) {
-      xtermRef.current.input(data, false);
-    } else {
-      sendMsg({ type: MSG.DATA, data });
-    }
+    sendMsg({ type: MSG.DATA, data });
   }, [sendMsg]);
 
   const handleMobileSubmit = useCallback(() => {
@@ -170,9 +177,29 @@ export function TerminalPanel() {
 
         if (msg.type === MSG.DATA || msg.type === MSG.STATUS) {
           xtermRef.current?.write(msg.data ?? "");
+          // Detect SSH connection success (server sends "✓ SSH connected" in STATUS)
+          if (connectingVpsRef.current && (msg.data ?? "").includes("SSH connected")) {
+            connectingVpsRef.current = false;
+            setSshLabel(pendingLabelRef.current);
+            setVpsConnected(true, pendingHostRef.current);
+            setConnecting(false);
+            setConnectOk(true);
+            // Auto-close dialog after a brief moment so user sees the success tick
+            setTimeout(() => {
+              setShowSshDialog(false);
+              setConnectOk(false);
+            }, 800);
+          }
         }
         if (msg.type === MSG.ERROR) {
+          const errText = (msg.data ?? "Error").replace(/\x1b\[[0-9;]*m/g, "");
           xtermRef.current?.write(`\x1b[31m${msg.data ?? "Error"}\x1b[0m\r\n`);
+          // Surface error inside the SSH dialog if we were still connecting
+          if (connectingVpsRef.current) {
+            connectingVpsRef.current = false;
+            setConnecting(false);
+            setConnectError(errText.trim());
+          }
         }
         // VPS files list received — update sidebar
         if (msg.type === MSG.VPS_FILES && Array.isArray(msg.files)) {
@@ -216,8 +243,15 @@ export function TerminalPanel() {
 
   const handleSshConnect = () => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-    setConnecting(true);
     const label = `${form.username}@${form.host}`;
+    // Store pending info in refs (accessible inside ws.onmessage closure)
+    connectingVpsRef.current = true;
+    pendingLabelRef.current = label;
+    pendingHostRef.current = form.host;
+    setConnecting(true);
+    setConnectError(null);
+    setConnectOk(false);
+    // Dialog stays open — closes automatically on success or user can dismiss on error
     wsRef.current.send(JSON.stringify({
       type: MSG.SSH_CONNECT,
       host: form.host, port: Number(form.port) || 22,
@@ -225,11 +259,6 @@ export function TerminalPanel() {
       password: form.password || undefined,
       privateKey: form.privateKey || undefined,
     }));
-    setSshLabel(label);
-    setVpsConnected(true, form.host);
-    setShowSshDialog(false);
-    setConnecting(false);
-    xtermRef.current?.focus();
   };
 
   const handleSshDisconnect = () => {
@@ -354,7 +383,16 @@ export function TerminalPanel() {
       </div>
 
       {/* SSH Dialog */}
-      <Dialog open={showSshDialog} onOpenChange={setShowSshDialog}>
+      <Dialog open={showSshDialog} onOpenChange={(open) => {
+        if (!open) {
+          // If user dismisses while connecting, cancel
+          connectingVpsRef.current = false;
+          setConnecting(false);
+          setConnectError(null);
+          setConnectOk(false);
+        }
+        setShowSshDialog(open);
+      }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -370,21 +408,21 @@ export function TerminalPanel() {
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2 space-y-1">
                 <Label className="text-xs">Host / IP</Label>
-                <Input placeholder="192.168.1.1" value={form.host} onChange={(e) => setForm((p) => ({ ...p, host: e.target.value }))} className="h-8 font-mono text-sm" />
+                <Input placeholder="192.168.1.1" value={form.host} onChange={(e) => setForm((p) => ({ ...p, host: e.target.value }))} className="h-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Port</Label>
-                <Input placeholder="22" value={form.port} onChange={(e) => setForm((p) => ({ ...p, port: e.target.value }))} className="h-8 font-mono text-sm" />
+                <Input placeholder="22" value={form.port} onChange={(e) => setForm((p) => ({ ...p, port: e.target.value }))} className="h-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
               </div>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Username</Label>
-              <Input placeholder="root" value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} className="h-8 font-mono text-sm" />
+              <Input placeholder="root" value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} className="h-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Password</Label>
               <div className="relative">
-                <Input type={showPass ? "text" : "password"} placeholder="Leave empty to use SSH key" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-8 pr-8 font-mono text-sm" />
+                <Input type={showPass ? "text" : "password"} placeholder="Leave empty to use SSH key" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-8 pr-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
                 <button type="button" onClick={() => setShowPass((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                   {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -393,19 +431,49 @@ export function TerminalPanel() {
             <div className="space-y-1">
               <Label className="text-xs">Private Key (paste PEM)</Label>
               <textarea
-                className="w-full h-20 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+                className="w-full h-20 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                style={{ fontSize: "16px" }}
                 placeholder={"-----BEGIN RSA PRIVATE KEY-----\n..."}
                 value={form.privateKey}
                 onChange={(e) => setForm((p) => ({ ...p, privateKey: e.target.value }))}
+                disabled={connecting}
               />
             </div>
+
+            {/* Connecting status */}
+            {connecting && !connectError && !connectOk && (
+              <div className="flex items-center gap-2 rounded-md bg-primary/10 border border-primary/20 px-3 py-2 text-xs text-primary">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                Connecting to {form.host}… (timeout 25 s)
+              </div>
+            )}
+            {connectOk && (
+              <div className="flex items-center gap-2 rounded-md bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 text-xs text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                Connected! Opening session…
+              </div>
+            )}
+            {connectError && (
+              <div className="rounded-md bg-destructive/10 border border-destructive/20 px-3 py-2 text-xs text-destructive space-y-1">
+                <div className="flex items-center gap-2 font-medium">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  Connection failed
+                </div>
+                <p className="font-mono pl-5 break-all">{connectError}</p>
+              </div>
+            )}
           </div>
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setShowSshDialog(false)}>Cancel</Button>
-            <Button size="sm" onClick={handleSshConnect} disabled={!form.host || connecting} className="gap-2">
-              {connecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Server className="w-3.5 h-3.5" />}
-              Connect
+            <Button variant="outline" size="sm" onClick={() => {
+              connectingVpsRef.current = false;
+              setConnecting(false);
+              setConnectError(null);
+              setShowSshDialog(false);
+            }}>Cancel</Button>
+            <Button size="sm" onClick={handleSshConnect} disabled={!form.host || connecting || connectOk} className="gap-2">
+              {connecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : connectOk ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Server className="w-3.5 h-3.5" />}
+              {connecting ? "Connecting…" : connectOk ? "Connected" : connectError ? "Retry" : "Connect"}
             </Button>
           </DialogFooter>
         </DialogContent>

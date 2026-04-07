@@ -202,6 +202,7 @@ export function VpsBrowser() {
           <Search className="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="h-7 pl-6 text-xs font-mono"
+            style={{ fontSize: "16px" }}
             placeholder="Filter files…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

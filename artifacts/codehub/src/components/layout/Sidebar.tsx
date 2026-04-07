@@ -239,6 +239,7 @@ export function Sidebar() {
               <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
                 className="h-7 pl-7 text-xs bg-background border-border/50"
+                style={{ fontSize: "16px" }}
                 placeholder="Search files..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
