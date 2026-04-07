@@ -142,4 +142,48 @@ router.put("/files/content", async (req, res): Promise<void> => {
   }));
 });
 
+// Serve a file as raw content with the correct MIME type (for live preview)
+router.get("/files/preview", async (req, res): Promise<void> => {
+  const path = typeof req.query.path === "string" ? req.query.path : "";
+  if (!path) {
+    res.status(400).send("?path= is required");
+    return;
+  }
+
+  const [file] = await db
+    .select()
+    .from(filesTable)
+    .where(eq(filesTable.path, path));
+
+  if (!file) {
+    res.status(404).send("File not found");
+    return;
+  }
+
+  const MIME: Record<string, string> = {
+    html: "text/html", htm: "text/html", css: "text/css", js: "application/javascript",
+    jsx: "application/javascript", ts: "text/plain", tsx: "text/plain",
+    json: "application/json", xml: "application/xml", svg: "image/svg+xml",
+    md: "text/markdown", txt: "text/plain",
+  };
+  const ext = file.extension ?? "";
+  const mime = MIME[ext] ?? "text/plain";
+
+  // For HTML, inject a base tag so relative assets resolve from the same origin
+  let content = file.content;
+  if (ext === "html" || ext === "htm") {
+    content = content.replace(
+      /(<head[^>]*>)/i,
+      `$1<base href="${path.split("/").slice(0, -1).join("/") || "/"}/"><meta name="viewport" content="width=device-width,initial-scale=1">`
+    );
+  }
+
+  res
+    .status(200)
+    .header("Content-Type", `${mime}; charset=utf-8`)
+    .header("X-Frame-Options", "SAMEORIGIN")
+    .header("Cache-Control", "no-store")
+    .send(content);
+});
+
 export default router;

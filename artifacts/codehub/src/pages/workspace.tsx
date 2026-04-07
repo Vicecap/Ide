@@ -46,7 +46,11 @@ export default function Workspace() {
         {/* Mobile panels - each fills the available space */}
         <div className="flex-1 min-h-0 overflow-hidden">
           {activeTab === "file" && <Sidebar />}
-          {activeTab === "editor" && <EditorArea />}
+          {activeTab === "editor" && (
+            <div className="h-full flex flex-col min-h-0">
+              <EditorArea />
+            </div>
+          )}
           {activeTab === "chat" && (
             <div className="h-full flex flex-col">
               <ChatPanel />

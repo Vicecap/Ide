@@ -42,10 +42,10 @@ export function EditorArea() {
   const isHtmlFile = activeFilePath?.endsWith(".html") || activeFilePath?.endsWith(".htm");
 
   const handlePreview = () => {
-    if (isHtmlFile) {
-      const blob = new Blob([localContent], { type: "text/html" });
-      const url = URL.createObjectURL(blob);
-      window.open(url, "_blank");
+    if (isHtmlFile && activeFilePath) {
+      // Serve via the API so relative assets and Replit proxy work correctly
+      const previewHref = `/api/files/preview?path=${encodeURIComponent(activeFilePath)}`;
+      window.open(previewHref, "_blank");
     } else {
       setShowPreviewDialog(true);
     }
@@ -157,7 +157,7 @@ export function EditorArea() {
   }
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-background">
+    <div className="h-full flex flex-col min-w-0 bg-background overflow-hidden">
       {/* Tabs */}
       <div className="flex bg-card/50 border-b border-border overflow-x-auto hide-scrollbar">
         {openFiles.map((file) => {
@@ -295,7 +295,7 @@ export function EditorArea() {
       </Dialog>
 
       {/* Monaco editor */}
-      <div className="flex-1 relative">
+      <div className="flex-1 min-h-0 relative">
         {isLoading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50 backdrop-blur-sm">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
