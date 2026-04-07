@@ -135,8 +135,7 @@ router.post("/chat", async (req, res): Promise<void> => {
     : "You are an expert coding assistant. Help the user write, debug, and understand code.";
 
   // Load conversation history so the AI has full context
-  type HistoryMsg = { role: "user" | "assistant" | "system"; content: string };
-  const historyMessages: HistoryMsg[] = [];
+  const historyMessages: { role: "user" | "assistant"; content: string }[] = [];
 
   if (dbSessionId) {
     const prevMessages = await db
@@ -149,43 +148,35 @@ router.post("/chat", async (req, res): Promise<void> => {
     for (let i = 0; i < prevMessages.length - 1; i++) {
       const m = prevMessages[i];
       if (m.role === "user" || m.role === "assistant") {
-        historyMessages.push({ role: m.role, content: m.content });
+        // Strip stored [REASONING]...[/REASONING] from history to keep prompt clean
+        const content = m.content.replace(/^\[REASONING\][\s\S]*?\[\/REASONING\]/, "").trim();
+        historyMessages.push({ role: m.role as "user" | "assistant", content });
       }
     }
   }
 
-  // Build message list for /chat/completions
-  // Inject system instruction into the first user turn so models that ignore "system" role still see it
-  const systemPrefix = `[Instructions: ${systemMsg}]\n\n`;
-
-  let finalMessages: HistoryMsg[];
+  // Build a single `prompt` string — the external API uses {"prompt":"...", "model":"..."}
+  // NOT the OpenAI messages array format.
+  let prompt: string;
   if (historyMessages.length > 0) {
-    const firstUserIdx = historyMessages.findIndex((m) => m.role === "user");
-    const patchedHistory = historyMessages.map((m, i) =>
-      i === firstUserIdx ? { ...m, content: systemPrefix + m.content } : m
-    );
-    finalMessages = [
-      { role: "system", content: systemMsg },
-      ...patchedHistory,
-      { role: "user", content: message },
-    ];
+    // Format history as readable conversation so the model has context
+    const historyText = historyMessages
+      .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
+      .join("\n\n");
+    prompt = `${systemMsg}\n\nConversation so far:\n${historyText}\n\nUser: ${message}\nAssistant:`;
   } else {
-    finalMessages = [
-      { role: "system", content: systemMsg },
-      { role: "user", content: systemPrefix + message },
-    ];
+    prompt = `${systemMsg}\n\nUser: ${message}\nAssistant:`;
   }
 
   let aiContent = "";
   let aiReasoning: string | undefined;
 
   try {
-    // Build request body for new /chat/completions endpoint
-    const reqBody: Record<string, unknown> = { model, messages: finalMessages };
+    // The external API expects: { model, prompt, mode? }  — NOT messages array
+    const reqBody: Record<string, unknown> = { model, prompt };
     if (mode && mode !== "normal") reqBody.mode = mode;
-    if (images?.length) reqBody.images = images;
 
-    req.log.info({ model, mode, msgCount: finalMessages.length }, "Sending to external AI /chat/completions");
+    req.log.info({ model, mode, promptLen: prompt.length }, "Sending to external AI /chat/completions");
 
     const chatResponse = await fetch(`${CHAT_API_BASE}/chat/completions`, {
       method: "POST",
@@ -210,9 +201,10 @@ router.post("/chat", async (req, res): Promise<void> => {
 
         // New API format: { provider, model, reply, reasoning }
         if (typeof data.reply === "string") {
-          aiContent = data.reply;
+          // Strip API metadata block: <details>...</details> appended to every reply
+          aiContent = data.reply.replace(/<details[\s\S]*?<\/details>/gi, "").trim();
           if (typeof data.reasoning === "string" && data.reasoning.trim()) {
-            aiReasoning = data.reasoning;
+            aiReasoning = data.reasoning.replace(/<details[\s\S]*?<\/details>/gi, "").trim();
           }
         }
         // Fallback: OpenAI choices format
