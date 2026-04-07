@@ -75,6 +75,16 @@ export function TerminalPanel() {
     }
   }, []);
 
+  // Focus the xterm helper textarea directly (needed for mobile keyboard)
+  const focusTerminal = useCallback(() => {
+    const ta = termRef.current?.querySelector(".xterm-helper-textarea") as HTMLTextAreaElement | null;
+    if (ta) {
+      ta.focus({ preventScroll: true });
+    } else {
+      xtermRef.current?.focus();
+    }
+  }, []);
+
   const initTerminal = useCallback(() => {
     if (!termRef.current || xtermRef.current) return;
     const term = new Terminal({
@@ -98,6 +108,15 @@ export function TerminalPanel() {
     fit.fit();
     xtermRef.current = term;
     fitAddonRef.current = fit;
+
+    // Make xterm's hidden textarea usable on mobile by removing its off-screen position
+    const helperTa = termRef.current.querySelector(".xterm-helper-textarea") as HTMLTextAreaElement | null;
+    if (helperTa) {
+      helperTa.setAttribute("autocomplete", "off");
+      helperTa.setAttribute("autocorrect", "off");
+      helperTa.setAttribute("autocapitalize", "none");
+      helperTa.setAttribute("spellcheck", "false");
+    }
 
     term.onData((data) => sendMsg({ type: MSG.DATA, data }));
     term.onResize(({ cols, rows }) => sendMsg({ type: MSG.RESIZE, cols, rows }));
@@ -252,11 +271,13 @@ export function TerminalPanel() {
         </button>
       </div>
 
-      {/* xterm container */}
+      {/* xterm container — touch/click both focus the hidden textarea for mobile keyboard */}
       <div
         className="flex-1 min-h-0 p-1 overflow-hidden"
         ref={termRef}
-        onClick={() => xtermRef.current?.focus()}
+        onClick={focusTerminal}
+        onTouchEnd={(e) => { e.preventDefault(); focusTerminal(); }}
+        style={{ touchAction: 'none' }}
       />
 
       {/* SSH Dialog */}

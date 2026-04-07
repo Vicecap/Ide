@@ -3,13 +3,14 @@ import Editor from "@monaco-editor/react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink } from "lucide-react";
+import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe } from "lucide-react";
 import { useTheme } from "@/App";
 import { Button } from "@/components/ui/button";
 import { AiDropdown } from "@/components/AiDropdown";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 function getLanguage(path: string | null): string {
   if (!path) return "plaintext";
@@ -92,20 +93,48 @@ export function EditorArea() {
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showPreviewDialog, setShowPreviewDialog] = useState(false);
+  const [previewDialogTab, setPreviewDialogTab] = useState<"project" | "api" | "url">("project");
   const [previewUrl, setPreviewUrl] = useState("");
+  const [apiMethod, setApiMethod] = useState("GET");
+  const [apiPath, setApiPath] = useState("/api/");
+  const [apiHeaders, setApiHeaders] = useState('{"Content-Type": "application/json"}');
+  const [apiBody, setApiBody] = useState("");
+  const [apiResponse, setApiResponse] = useState<{ status: number; body: string; time: number } | null>(null);
+  const [apiLoading, setApiLoading] = useState(false);
   const [wordPopup, setWordPopup] = useState<WordPopup | null>(null);
 
   const isHtmlFile = activeFilePath?.endsWith(".html") || activeFilePath?.endsWith(".htm");
 
   const handlePreview = () => {
-    if (isHtmlFile && activeFilePath) {
-      // Serve via the API so relative assets and Replit proxy work correctly
-      const previewHref = `/api/files/preview?path=${encodeURIComponent(activeFilePath)}`;
-      window.open(previewHref, "_blank");
-    } else {
-      setShowPreviewDialog(true);
+    setShowPreviewDialog(true);
+    // Default tab: project if HTML/CSS/JS file, otherwise api
+    if (isHtmlFile || activeFilePath?.endsWith(".css") || activeFilePath?.endsWith(".js")) {
+      setPreviewDialogTab("project");
+    } else if (activeFilePath?.endsWith(".ts") || activeFilePath?.endsWith(".tsx")) {
+      setPreviewDialogTab("api");
     }
   };
+
+  const handleRunApi = useCallback(async () => {
+    setApiLoading(true);
+    setApiResponse(null);
+    const t0 = Date.now();
+    try {
+      let headers: Record<string, string> = {};
+      try { headers = JSON.parse(apiHeaders); } catch { /* skip bad headers */ }
+      const opts: RequestInit = { method: apiMethod, headers };
+      if (apiMethod !== "GET" && apiMethod !== "HEAD" && apiBody.trim()) {
+        opts.body = apiBody;
+      }
+      const res = await fetch(apiPath, opts);
+      const body = await res.text();
+      setApiResponse({ status: res.status, body, time: Date.now() - t0 });
+    } catch (err) {
+      setApiResponse({ status: 0, body: String(err), time: Date.now() - t0 });
+    } finally {
+      setApiLoading(false);
+    }
+  }, [apiMethod, apiPath, apiHeaders, apiBody]);
 
   const activeFileObj = openFiles.find(f => f.path === activeFilePath);
   const isVpsFile = activeFileObj?.isVps === true;
@@ -320,45 +349,177 @@ export function EditorArea() {
         </div>
       )}
 
-      {/* Preview URL dialog (non-HTML files) */}
+      {/* Preview / API Tester dialog */}
       <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
+        <DialogContent className="max-w-[min(640px,96vw)] max-h-[90vh] flex flex-col p-0 gap-0">
+          <DialogHeader className="px-4 pt-4 pb-0 shrink-0">
             <DialogTitle className="flex items-center gap-2 text-sm">
-              <Eye className="w-4 h-4" />
-              Live Preview
+              <Eye className="w-4 h-4 text-primary" />
+              Preview &amp; API Tester
             </DialogTitle>
           </DialogHeader>
-          <div className="flex flex-col gap-3 py-2">
-            <p className="text-xs text-muted-foreground">Enter the URL of your running app to preview it:</p>
-            <Input
-              placeholder="https://your-app.com or http://localhost:3000"
-              value={previewUrl}
-              onChange={(e) => setPreviewUrl(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && previewUrl.trim()) {
-                  window.open(previewUrl.trim(), "_blank");
-                  setShowPreviewDialog(false);
-                }
-              }}
-              className="text-sm font-mono"
-            />
+
+          {/* Tabs */}
+          <div className="flex gap-0 border-b border-border px-4 mt-3 shrink-0">
+            {([
+              { id: "project", label: "Project Preview", icon: Globe },
+              { id: "api", label: "API Tester", icon: Play },
+              { id: "url", label: "External URL", icon: ExternalLink },
+            ] as const).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setPreviewDialogTab(id)}
+                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-colors -mb-px ${
+                  previewDialogTab === id
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                {label}
+              </button>
+            ))}
           </div>
-          <DialogFooter>
-            <Button variant="ghost" size="sm" onClick={() => setShowPreviewDialog(false)}>Cancel</Button>
-            <Button
-              size="sm"
-              className="gap-1.5"
-              disabled={!previewUrl.trim()}
-              onClick={() => {
-                window.open(previewUrl.trim(), "_blank");
-                setShowPreviewDialog(false);
-              }}
-            >
-              <ExternalLink className="w-3 h-3" />
-              Open
-            </Button>
-          </DialogFooter>
+
+          <div className="flex-1 overflow-y-auto p-4">
+            {/* ── Project Preview tab ── */}
+            {previewDialogTab === "project" && (
+              <div className="flex flex-col gap-3">
+                <p className="text-xs text-muted-foreground">
+                  Opens your full project as a live web page. All relative imports (CSS, JS) resolve correctly via the same origin.
+                </p>
+                <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs font-mono text-muted-foreground">
+                  {window.location.origin}/api/files/serve/
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1 gap-1.5"
+                    onClick={() => { window.open("/api/files/serve/", "_blank"); setShowPreviewDialog(false); }}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    Open Project (index.html)
+                  </Button>
+                  {isHtmlFile && activeFilePath && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="flex-1 gap-1.5"
+                      onClick={() => {
+                        const seg = activeFilePath.replace(/^\//, "");
+                        window.open(`/api/files/serve/${seg}`, "_blank");
+                        setShowPreviewDialog(false);
+                      }}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Open {fileName}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ── API Tester tab ── */}
+            {previewDialogTab === "api" && (
+              <div className="flex flex-col gap-3">
+                {/* Method + Path */}
+                <div className="flex gap-2">
+                  <Select value={apiMethod} onValueChange={setApiMethod}>
+                    <SelectTrigger className="w-[100px] h-8 text-xs font-mono shrink-0">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["GET", "POST", "PUT", "PATCH", "DELETE"].map(m => (
+                        <SelectItem key={m} value={m} className="text-xs font-mono">{m}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    value={apiPath}
+                    onChange={e => setApiPath(e.target.value)}
+                    placeholder="/api/your-endpoint"
+                    className="flex-1 h-8 text-xs font-mono"
+                    onKeyDown={e => e.key === "Enter" && handleRunApi()}
+                  />
+                  <Button size="sm" className="h-8 gap-1.5 shrink-0 px-3" onClick={handleRunApi} disabled={apiLoading}>
+                    {apiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                    Send
+                  </Button>
+                </div>
+
+                {/* Headers */}
+                <div>
+                  <label className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 block">Headers (JSON)</label>
+                  <textarea
+                    className="w-full h-16 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:ring-1 focus:ring-ring"
+                    value={apiHeaders}
+                    onChange={e => setApiHeaders(e.target.value)}
+                    spellCheck={false}
+                  />
+                </div>
+
+                {/* Body — only for POST/PUT/PATCH */}
+                {["POST", "PUT", "PATCH"].includes(apiMethod) && (
+                  <div>
+                    <label className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1 block">Body</label>
+                    <textarea
+                      className="w-full h-24 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:ring-1 focus:ring-ring"
+                      value={apiBody}
+                      onChange={e => setApiBody(e.target.value)}
+                      placeholder='{"key": "value"}'
+                      spellCheck={false}
+                    />
+                  </div>
+                )}
+
+                {/* Response */}
+                {apiResponse && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className={`text-xs font-mono font-bold ${apiResponse.status >= 200 && apiResponse.status < 300 ? "text-green-500" : apiResponse.status >= 400 ? "text-red-500" : "text-yellow-500"}`}>
+                        {apiResponse.status || "ERR"}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">{apiResponse.time}ms</span>
+                    </div>
+                    <pre className="text-xs font-mono bg-muted/40 rounded-md border border-border p-3 overflow-auto max-h-48 whitespace-pre-wrap break-all">
+                      {(() => {
+                        try { return JSON.stringify(JSON.parse(apiResponse.body), null, 2); }
+                        catch { return apiResponse.body; }
+                      })()}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── External URL tab ── */}
+            {previewDialogTab === "url" && (
+              <div className="flex flex-col gap-3">
+                <p className="text-xs text-muted-foreground">Open any running app or external URL in a new tab.</p>
+                <Input
+                  placeholder="https://your-app.com or http://localhost:3000"
+                  value={previewUrl}
+                  onChange={e => setPreviewUrl(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && previewUrl.trim()) {
+                      window.open(previewUrl.trim(), "_blank");
+                      setShowPreviewDialog(false);
+                    }
+                  }}
+                  className="text-sm font-mono"
+                />
+                <Button
+                  size="sm"
+                  className="gap-1.5 self-end"
+                  disabled={!previewUrl.trim()}
+                  onClick={() => { window.open(previewUrl.trim(), "_blank"); setShowPreviewDialog(false); }}
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Open
+                </Button>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 

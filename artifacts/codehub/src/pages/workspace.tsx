@@ -1,4 +1,4 @@
-import React, { useEffect, Suspense, lazy } from "react";
+import React, { useEffect, useCallback, Suspense, lazy } from "react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { EditorArea } from "@/components/editor/EditorArea";
@@ -28,6 +28,26 @@ import {
 
 export default function Workspace() {
   const { activeTab, setActiveTab, setGithubConnected, setBottomPanelTab } = useWorkspaceStore();
+
+  // Push a history entry on every tab change so Android "Back" returns to previous tab
+  const navigateTab = useCallback((tab: string, panelTab?: string) => {
+    window.history.pushState({ tab, panelTab }, "", window.location.pathname);
+    setActiveTab(tab);
+    if (panelTab) setBottomPanelTab(panelTab);
+  }, [setActiveTab, setBottomPanelTab]);
+
+  useEffect(() => {
+    // Seed the initial history entry so the very first back goes to the current tab
+    window.history.replaceState({ tab: activeTab }, "", window.location.pathname);
+
+    const onPop = (e: PopStateEvent) => {
+      const tab = e.state?.tab;
+      if (tab) setActiveTab(tab);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Check GitHub connection status on startup
   useEffect(() => {
@@ -95,54 +115,12 @@ export default function Workspace() {
           className="h-16 border-t border-border flex items-center justify-around bg-card shrink-0 z-50"
           style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         >
-          <MobileNavBtn
-            icon={FolderTree}
-            label="Files"
-            isActive={activeTab === "file"}
-            onClick={() => setActiveTab("file")}
-          />
-          <MobileNavBtn
-            icon={Code2}
-            label="Editor"
-            isActive={activeTab === "editor"}
-            onClick={() => setActiveTab("editor")}
-          />
-          <MobileNavBtn
-            icon={MessageSquare}
-            label="AI"
-            isActive={activeTab === "chat"}
-            onClick={() => {
-              setActiveTab("chat");
-              setBottomPanelTab("chat");
-            }}
-          />
-          <MobileNavBtn
-            icon={Terminal}
-            label="Terminal"
-            isActive={activeTab === "terminal"}
-            onClick={() => {
-              setActiveTab("terminal");
-              setBottomPanelTab("terminal");
-            }}
-          />
-          <MobileNavBtn
-            icon={Database}
-            label="DB"
-            isActive={activeTab === "db"}
-            onClick={() => {
-              setActiveTab("db");
-              setBottomPanelTab("db");
-            }}
-          />
-          <MobileNavBtn
-            icon={Play}
-            label="Deploy"
-            isActive={activeTab === "deploy"}
-            onClick={() => {
-              setActiveTab("deploy");
-              setBottomPanelTab("deploy");
-            }}
-          />
+          <MobileNavBtn icon={FolderTree} label="Files" isActive={activeTab === "file"} onClick={() => navigateTab("file")} />
+          <MobileNavBtn icon={Code2} label="Editor" isActive={activeTab === "editor"} onClick={() => navigateTab("editor")} />
+          <MobileNavBtn icon={MessageSquare} label="AI" isActive={activeTab === "chat"} onClick={() => navigateTab("chat", "chat")} />
+          <MobileNavBtn icon={Terminal} label="Terminal" isActive={activeTab === "terminal"} onClick={() => navigateTab("terminal", "terminal")} />
+          <MobileNavBtn icon={Database} label="DB" isActive={activeTab === "db"} onClick={() => navigateTab("db", "db")} />
+          <MobileNavBtn icon={Play} label="Deploy" isActive={activeTab === "deploy"} onClick={() => navigateTab("deploy", "deploy")} />
         </div>
       </div>
     </div>

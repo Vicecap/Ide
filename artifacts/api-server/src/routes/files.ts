@@ -142,6 +142,60 @@ router.put("/files/content", async (req, res): Promise<void> => {
   }));
 });
 
+// ── Full-project static server ────────────────────────────────────────────
+// GET /api/files/serve/*path — serves ANY project file by URL path.
+// HTML files get a <base> tag so relative assets (./main.js, ./styles.css) all
+// resolve through this same endpoint, making multi-file previews work correctly.
+const SERVE_MIME: Record<string, string> = {
+  html: "text/html", htm: "text/html", css: "text/css",
+  js: "application/javascript", mjs: "application/javascript",
+  jsx: "application/javascript", ts: "text/plain", tsx: "text/plain",
+  json: "application/json", xml: "application/xml", svg: "image/svg+xml",
+  md: "text/markdown", txt: "text/plain", ico: "image/x-icon",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+  webp: "image/webp", woff: "font/woff", woff2: "font/woff2",
+};
+
+router.get("/files/serve", async (req, res): Promise<void> => {
+  // /files/serve with no path → serve /index.html
+  const [file] = await db.select().from(filesTable).where(eq(filesTable.path, "/index.html"));
+  if (!file) { res.status(404).send("No index.html found in project"); return; }
+  const basePath = (req.baseUrl || "") + "/files/serve";
+  let content = file.content.replace(
+    /(<head[^>]*>)/i,
+    `$1<base href="${basePath}/"><meta name="viewport" content="width=device-width,initial-scale=1">`
+  );
+  res.header("Content-Type", "text/html; charset=utf-8")
+     .header("X-Frame-Options", "SAMEORIGIN")
+     .header("Cache-Control", "no-store")
+     .send(content);
+});
+
+router.get("/files/serve/*filePath", async (req, res): Promise<void> => {
+  const segments = (req.params as Record<string, string>).filePath ?? "";
+  const dbPath = "/" + segments;
+
+  const [file] = await db.select().from(filesTable).where(eq(filesTable.path, dbPath));
+  if (!file) { res.status(404).send(`File not found: ${dbPath}`); return; }
+
+  const ext = (file.extension ?? "").toLowerCase();
+  const mime = SERVE_MIME[ext] ?? "text/plain";
+
+  let content = file.content;
+  if (ext === "html" || ext === "htm") {
+    const basePath = (req.baseUrl || "") + "/files/serve/";
+    content = content.replace(
+      /(<head[^>]*>)/i,
+      `$1<base href="${basePath}"><meta name="viewport" content="width=device-width,initial-scale=1">`
+    );
+  }
+
+  res.header("Content-Type", `${mime}; charset=utf-8`)
+     .header("X-Frame-Options", "SAMEORIGIN")
+     .header("Cache-Control", "no-store")
+     .send(content);
+});
+
 // Serve a file as raw content with the correct MIME type (for live preview)
 router.get("/files/preview", async (req, res): Promise<void> => {
   const path = typeof req.query.path === "string" ? req.query.path : "";
