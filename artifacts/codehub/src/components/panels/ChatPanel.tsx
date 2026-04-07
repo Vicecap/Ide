@@ -359,7 +359,16 @@ export function ChatPanel() {
             size="icon"
             className="h-6 w-6"
             title="New chat"
-            onClick={() => { setActiveChatSessionId(null); setConfirmClear(false); }}
+            onClick={() => {
+              setConfirmClear(false);
+              setActiveChatSessionId(null);
+              if (selectedModel) {
+                createSession(
+                  { data: { title: "New Chat", model: selectedModel } },
+                  { onSuccess: (s) => { setActiveChatSessionId(s.id); queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() }); } }
+                );
+              }
+            }}
           >
             <Plus className="w-3.5 h-3.5" />
           </Button>
@@ -450,7 +459,16 @@ export function ChatPanel() {
               <span className="text-sm font-semibold flex-1">Chat History</span>
               <button
                 className="text-xs px-2 py-1 rounded border border-primary/30 text-primary hover:bg-primary/10 flex items-center gap-1"
-                onClick={() => { setActiveChatSessionId(null); setShowMobileHistory(false); }}
+                onClick={() => {
+                  setActiveChatSessionId(null);
+                  setShowMobileHistory(false);
+                  if (selectedModel) {
+                    createSession(
+                      { data: { title: "New Chat", model: selectedModel } },
+                      { onSuccess: (s) => { setActiveChatSessionId(s.id); queryClient.invalidateQueries({ queryKey: getListChatSessionsQueryKey() }); } }
+                    );
+                  }
+                }}
               >
                 <Plus className="w-3 h-3" /> New Chat
               </button>

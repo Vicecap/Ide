@@ -82,6 +82,17 @@ export function TerminalPanel() {
   const [mobileInput, setMobileInput] = useState("");
   const mobileInputRef = useRef<HTMLInputElement>(null);
 
+  // Rolling plain-text output buffer for copy-on-mobile (strips ANSI escapes)
+  const outputBufferRef = useRef<string>("");
+  const [showCopyModal, setShowCopyModal] = useState(false);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const appendToBuffer = useCallback((raw: string) => {
+    const stripped = raw.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\r/g, "");
+    outputBufferRef.current = (outputBufferRef.current + stripped).slice(-8000);
+  }, []);
+
   const sendMsg = useCallback((obj: object) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(obj));
@@ -177,7 +188,9 @@ export function TerminalPanel() {
         };
 
         if (msg.type === MSG.DATA || msg.type === MSG.STATUS) {
-          xtermRef.current?.write(msg.data ?? "");
+          const chunk = msg.data ?? "";
+          xtermRef.current?.write(chunk);
+          appendToBuffer(chunk);
           // Detect SSH connection success (server sends "✓ SSH connected" in STATUS)
           if (connectingVpsRef.current && (msg.data ?? "").includes("SSH connected")) {
             connectingVpsRef.current = false;
@@ -226,7 +239,7 @@ export function TerminalPanel() {
     };
 
     ws.onerror = () => setConnected(false);
-  }, [setVpsConnected, setVpsFiles, setVpsFileContent, setVpsSendMessage]);
+  }, [setVpsConnected, setVpsFiles, setVpsFileContent, setVpsSendMessage, appendToBuffer]);
 
   useEffect(() => {
     initTerminal();
@@ -281,7 +294,7 @@ export function TerminalPanel() {
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#0d1117]">
+    <div className="flex flex-col h-full min-h-0 bg-[#0d1117] relative">
       {/* Toolbar */}
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10 bg-[#161b22] shrink-0">
         <TerminalIcon className="w-3.5 h-3.5 text-[#7c3aed] shrink-0" />
@@ -334,17 +347,77 @@ export function TerminalPanel() {
         </button>
       </div>
 
-      {/* xterm container */}
+      {/* xterm container — long-press (500ms) opens copy overlay on mobile */}
       <div
         className="flex-1 min-h-0 p-1 overflow-hidden"
         ref={termRef}
         onClick={focusTerminal}
+        onTouchStart={() => {
+          longPressTimerRef.current = setTimeout(() => {
+            setShowCopyModal(true);
+            // Pre-select all text after a brief paint delay
+            setTimeout(() => { copyTextareaRef.current?.select(); }, 80);
+          }, 500);
+        }}
+        onTouchMove={() => {
+          if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+        }}
+        onTouchEnd={() => {
+          if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+        }}
       />
+
+      {/* Copy modal — shows recent terminal output as selectable text */}
+      {showCopyModal && (
+        <div className="absolute inset-0 z-50 flex flex-col bg-black/90 p-3 gap-2">
+          <div className="flex items-center justify-between shrink-0">
+            <span className="text-xs text-white/70 font-semibold">Select &amp; Copy Output</span>
+            <button
+              className="text-white/50 hover:text-white px-3 py-1 rounded border border-white/20 text-xs"
+              onClick={async () => {
+                const text = copyTextareaRef.current?.value ?? outputBufferRef.current;
+                await navigator.clipboard.writeText(text).catch(() => {});
+                setShowCopyModal(false);
+              }}
+            >Copy All</button>
+            <button
+              className="text-white/50 hover:text-white text-xs px-2"
+              onClick={() => setShowCopyModal(false)}
+            >✕ Close</button>
+          </div>
+          <textarea
+            ref={copyTextareaRef}
+            className="flex-1 bg-[#0d1117] text-[#e6edf3] font-mono text-xs rounded border border-white/10 p-2 resize-none focus:outline-none"
+            readOnly
+            value={outputBufferRef.current}
+          />
+          <p className="text-[10px] text-white/30 text-center shrink-0">Long-press to select text, use device Copy. Tap "Copy All" to copy everything.</p>
+        </div>
+      )}
 
       {/* Mobile keyboard input bar — always visible on touch devices */}
       <div className="md:hidden shrink-0 border-t border-white/10 bg-[#161b22]">
-        {/* Shortcut keys row */}
+        {/* Shortcut keys row + SSH button */}
         <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto hide-scrollbar">
+          {/* SSH connect/disconnect shortcut — always reachable on mobile */}
+          {sshLabel ? (
+            <button
+              className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 active:bg-emerald-500/20 transition-colors"
+              onMouseDown={(e) => { e.preventDefault(); handleSshDisconnect(); }}
+              onTouchStart={(e) => { e.preventDefault(); handleSshDisconnect(); }}
+            >
+              <Server className="w-3 h-3" />{sshLabel}
+            </button>
+          ) : (
+            <button
+              className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded text-[11px] text-purple-300 bg-purple-500/10 border border-purple-500/30 active:bg-purple-500/20 transition-colors"
+              onMouseDown={(e) => { e.preventDefault(); if (connected) setShowSshDialog(true); }}
+              onTouchStart={(e) => { e.preventDefault(); if (connected) setShowSshDialog(true); }}
+            >
+              <Plus className="w-3 h-3" />SSH
+            </button>
+          )}
+          <div className="w-px h-4 bg-white/10 shrink-0 mx-0.5" />
           {[
             { label: "Tab", data: "\t" },
             { label: "Ctrl+C", data: "\x03" },
