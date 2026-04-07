@@ -29,7 +29,7 @@ function getFileIcon(name: string) {
 
 function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) {
   const [expanded, setExpanded] = useState(false);
-  const { openFile, activeFilePath, setBottomPanelOpen, setBottomPanelTab } = useWorkspaceStore();
+  const { openFile, activeFilePath, setBottomPanelOpen, setBottomPanelTab, setActiveTab } = useWorkspaceStore();
   const isDir = item.type === "directory";
   const [aiCtxOpen, setAiCtxOpen] = useState(false);
 
@@ -48,7 +48,10 @@ function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) 
           style={{ paddingLeft: `${depth * 12 + 8}px` }}
           onClick={() => {
             if (isDir) setExpanded(!expanded);
-            else openFile(item.path);
+            else {
+              openFile(item.path);
+              setActiveTab("editor");
+            }
           }}
         >
           {isDir ? (

@@ -3,11 +3,13 @@ import Editor from "@monaco-editor/react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server } from "lucide-react";
+import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink } from "lucide-react";
 import { useTheme } from "@/App";
 import { Button } from "@/components/ui/button";
 import { AiDropdown } from "@/components/AiDropdown";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 
 function getLanguage(path: string | null): string {
   if (!path) return "plaintext";
@@ -34,6 +36,20 @@ export function EditorArea() {
   const editorRef = useRef<unknown>(null);
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showPreviewDialog, setShowPreviewDialog] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState("");
+
+  const isHtmlFile = activeFilePath?.endsWith(".html") || activeFilePath?.endsWith(".htm");
+
+  const handlePreview = () => {
+    if (isHtmlFile) {
+      const blob = new Blob([localContent], { type: "text/html" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+    } else {
+      setShowPreviewDialog(true);
+    }
+  };
 
   const activeFileObj = openFiles.find(f => f.path === activeFilePath);
   const isVpsFile = activeFileObj?.isVps === true;
@@ -208,6 +224,23 @@ export function EditorArea() {
               <TooltipContent side="bottom" className="text-xs">Copy file</TooltipContent>
             </Tooltip>
 
+            {/* Live preview */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 text-muted-foreground hover:text-emerald-400"
+                  onClick={handlePreview}
+                >
+                  <Eye className="w-3 h-3" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="text-xs">
+                {isHtmlFile ? "Preview HTML" : "Open preview URL"}
+              </TooltipContent>
+            </Tooltip>
+
             {/* AI Dropdown — reads full file */}
             <AiDropdown
               codeContext={localContent}
@@ -218,6 +251,48 @@ export function EditorArea() {
           </div>
         </div>
       )}
+
+      {/* Preview URL dialog (non-HTML files) */}
+      <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-sm">
+              <Eye className="w-4 h-4" />
+              Live Preview
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 py-2">
+            <p className="text-xs text-muted-foreground">Enter the URL of your running app to preview it:</p>
+            <Input
+              placeholder="https://your-app.com or http://localhost:3000"
+              value={previewUrl}
+              onChange={(e) => setPreviewUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && previewUrl.trim()) {
+                  window.open(previewUrl.trim(), "_blank");
+                  setShowPreviewDialog(false);
+                }
+              }}
+              className="text-sm font-mono"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={() => setShowPreviewDialog(false)}>Cancel</Button>
+            <Button
+              size="sm"
+              className="gap-1.5"
+              disabled={!previewUrl.trim()}
+              onClick={() => {
+                window.open(previewUrl.trim(), "_blank");
+                setShowPreviewDialog(false);
+              }}
+            >
+              <ExternalLink className="w-3 h-3" />
+              Open
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Monaco editor */}
       <div className="flex-1 relative">
