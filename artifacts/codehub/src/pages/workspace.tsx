@@ -1,12 +1,21 @@
-import React, { useEffect } from "react";
+import React, { useEffect, Suspense, lazy } from "react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { EditorArea } from "@/components/editor/EditorArea";
 import { BottomPanel } from "@/components/panels/BottomPanel";
-import { ChatPanel } from "@/components/panels/ChatPanel";
-import { DatabasePanel } from "@/components/panels/DatabasePanel";
-import { DeployPanel } from "@/components/panels/DeployPanel";
-import { TerminalPanel } from "@/components/panels/TerminalPanel";
+
+const ChatPanel = lazy(() => import("@/components/panels/ChatPanel").then(m => ({ default: m.ChatPanel })));
+const DatabasePanel = lazy(() => import("@/components/panels/DatabasePanel").then(m => ({ default: m.DatabasePanel })));
+const DeployPanel = lazy(() => import("@/components/panels/DeployPanel").then(m => ({ default: m.DeployPanel })));
+const TerminalPanel = lazy(() => import("@/components/panels/TerminalPanel").then(m => ({ default: m.TerminalPanel })));
+
+function PanelLoader() {
+  return (
+    <div className="flex-1 flex items-center justify-center">
+      <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 import { useWorkspaceStore } from "@/store/workspace";
 import {
   MessageSquare,
@@ -53,22 +62,30 @@ export default function Workspace() {
           )}
           {activeTab === "chat" && (
             <div className="h-full flex flex-col">
-              <ChatPanel />
+              <Suspense fallback={<PanelLoader />}>
+                <ChatPanel />
+              </Suspense>
             </div>
           )}
           {activeTab === "terminal" && (
             <div className="h-full flex flex-col">
-              <TerminalPanel />
+              <Suspense fallback={<PanelLoader />}>
+                <TerminalPanel />
+              </Suspense>
             </div>
           )}
           {activeTab === "db" && (
             <div className="h-full flex flex-col">
-              <DatabasePanel />
+              <Suspense fallback={<PanelLoader />}>
+                <DatabasePanel />
+              </Suspense>
             </div>
           )}
           {activeTab === "deploy" && (
             <div className="h-full flex flex-col">
-              <DeployPanel />
+              <Suspense fallback={<PanelLoader />}>
+                <DeployPanel />
+              </Suspense>
             </div>
           )}
         </div>

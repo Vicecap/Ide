@@ -1,11 +1,20 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { useWorkspaceStore } from "@/store/workspace";
-import { ChatPanel } from "./ChatPanel";
-import { DatabasePanel } from "./DatabasePanel";
-import { DeployPanel } from "./DeployPanel";
-import { TerminalPanel } from "./TerminalPanel";
 import { MessageSquare, Database, Terminal, Play, X, ChevronDown, ChevronUp } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+
+const ChatPanel = lazy(() => import("./ChatPanel").then(m => ({ default: m.ChatPanel })));
+const DatabasePanel = lazy(() => import("./DatabasePanel").then(m => ({ default: m.DatabasePanel })));
+const DeployPanel = lazy(() => import("./DeployPanel").then(m => ({ default: m.DeployPanel })));
+const TerminalPanel = lazy(() => import("./TerminalPanel").then(m => ({ default: m.TerminalPanel })));
+
+function PanelLoader() {
+  return (
+    <div className="flex-1 flex items-center justify-center">
+      <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 export function BottomPanel() {
   const { bottomPanelTab, setBottomPanelTab, isBottomPanelOpen, setBottomPanelOpen } = useWorkspaceStore();
@@ -73,10 +82,12 @@ export function BottomPanel() {
             exit={{ opacity: 0 }}
             className="flex-1 overflow-hidden min-h-0 relative bg-background"
           >
-            {bottomPanelTab === 'chat' && <ChatPanel />}
-            {bottomPanelTab === 'db' && <DatabasePanel />}
-            {bottomPanelTab === 'terminal' && <TerminalPanel />}
-            {bottomPanelTab === 'deploy' && <DeployPanel />}
+            <Suspense fallback={<PanelLoader />}>
+              {bottomPanelTab === 'chat' && <ChatPanel />}
+              {bottomPanelTab === 'db' && <DatabasePanel />}
+              {bottomPanelTab === 'terminal' && <TerminalPanel />}
+              {bottomPanelTab === 'deploy' && <DeployPanel />}
+            </Suspense>
           </motion.div>
         )}
       </AnimatePresence>

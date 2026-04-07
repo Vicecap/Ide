@@ -1,22 +1,88 @@
-import React from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { useTheme } from "@/App";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useListModels } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Moon, Sun, Play, Menu, Code2, Github, CheckCircle2 } from "lucide-react";
+import { Moon, Sun, Play, Menu, Code2, Github, CheckCircle2, Search, ChevronDown } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { AiDropdown } from "@/components/AiDropdown";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+
+function ModelPicker({
+  models,
+  value,
+  onChange,
+  triggerClassName = "",
+  listMaxH = "max-h-[280px]",
+}: {
+  models: { id: string; name: string; provider: string }[];
+  value: string;
+  onChange: (id: string) => void;
+  triggerClassName?: string;
+  listMaxH?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    if (!search.trim()) return models;
+    const q = search.toLowerCase();
+    return models.filter(m => m.name.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q));
+  }, [models, search]);
+
+  const currentName = models.find(m => m.id === value)?.name ?? "Select model";
+
+  return (
+    <div className="relative">
+      <button
+        className={`flex items-center justify-between gap-2 px-2.5 rounded-md border border-input bg-background text-xs hover:bg-accent transition-colors ${triggerClassName}`}
+        onClick={() => { setOpen(v => !v); setTimeout(() => searchRef.current?.focus(), 50); }}
+      >
+        <span className="truncate text-left">{currentName}</span>
+        <ChevronDown className={`w-3 h-3 text-muted-foreground shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => { setOpen(false); setSearch(""); }} />
+          <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-xl overflow-hidden min-w-[220px] w-max max-w-[calc(100vw-16px)]">
+            <div className="p-1.5 border-b border-border">
+              <div className="flex items-center gap-1.5 px-2 bg-muted/50 rounded-md">
+                <Search className="w-3 h-3 text-muted-foreground shrink-0" />
+                <input
+                  ref={searchRef}
+                  className="flex-1 bg-transparent text-xs py-1.5 outline-none placeholder:text-muted-foreground min-w-0"
+                  placeholder="Search models…"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  onClick={e => e.stopPropagation()}
+                />
+              </div>
+            </div>
+            <div className={`overflow-y-auto overscroll-contain ${listMaxH}`} style={{ WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
+              {filtered.length === 0 ? (
+                <div className="text-xs text-muted-foreground text-center py-3">No models found</div>
+              ) : (
+                filtered.map(m => (
+                  <button
+                    key={m.id}
+                    className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent transition-colors ${m.id === value ? "bg-primary/10 text-primary" : ""}`}
+                    onClick={() => { onChange(m.id); setOpen(false); setSearch(""); }}
+                  >
+                    <span className="text-muted-foreground w-14 shrink-0 truncate text-[10px]">{m.provider}</span>
+                    <span className="truncate">{m.name}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function TopBar() {
   const { theme, setTheme } = useTheme();
@@ -32,17 +98,7 @@ export function TopBar() {
   } = useWorkspaceStore();
   const { data: models } = useListModels();
 
-  // Group models by provider
-  const modelsByProvider = React.useMemo(() => {
-    if (!models) return {};
-    return models.reduce<Record<string, typeof models>>((acc, m) => {
-      const p = m.provider || "Other";
-      if (!acc[p]) acc[p] = [];
-      acc[p].push(m);
-      return acc;
-    }, {});
-  }, [models]);
-
+  const effectiveModel = selectedModel || models?.[0]?.id || "";
   const currentFileName = aiFileContextPath?.split("/").pop();
 
   return (
@@ -55,36 +111,36 @@ export function TopBar() {
         </div>
       </div>
 
-      {/* Center — model selector */}
+      {/* Center — model selector (desktop) */}
       <div className="flex-1 flex items-center justify-center">
         <div className="hidden md:flex items-center gap-2">
-          {models && (
-            <Select value={selectedModel || models[0]?.id} onValueChange={setSelectedModel}>
-              <SelectTrigger className="w-[200px] h-8 text-xs border-dashed">
-                <SelectValue placeholder="Select model" />
-              </SelectTrigger>
-              <SelectContent className="max-h-[300px]">
-                {Object.entries(modelsByProvider).map(([provider, provModels]) => (
-                  <SelectGroup key={provider}>
-                    <SelectLabel className="text-xs">{provider}</SelectLabel>
-                    {provModels.map((m) => (
-                      <SelectItem key={m.id} value={m.id} className="text-xs">
-                        {m.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
+          {models && models.length > 0 && (
+            <ModelPicker
+              models={models}
+              value={effectiveModel}
+              onChange={setSelectedModel}
+              triggerClassName="w-[200px] h-8"
+            />
           )}
 
-          {/* AI button — reads current file */}
           {aiFileContext && currentFileName && (
             <AiDropdown
               codeContext={aiFileContext}
               contextLabel={currentFileName}
               placeholder={`Ask AI about ${currentFileName}...`}
               variant="inline"
+            />
+          )}
+        </div>
+
+        {/* Mobile: show model name inline */}
+        <div className="md:hidden flex items-center">
+          {models && models.length > 0 && (
+            <ModelPicker
+              models={models}
+              value={effectiveModel}
+              onChange={setSelectedModel}
+              triggerClassName="h-8 max-w-[160px]"
             />
           )}
         </div>
@@ -141,7 +197,7 @@ export function TopBar() {
           {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </Button>
 
-        {/* Mobile menu */}
+        {/* Mobile menu (GitHub + AI assistant sheet) */}
         <div className="md:hidden">
           <Sheet>
             <SheetTrigger asChild>
@@ -151,22 +207,6 @@ export function TopBar() {
             </SheetTrigger>
             <SheetContent side="right" className="w-[300px]">
               <div className="flex flex-col gap-4 py-4">
-                <div className="text-sm font-semibold">AI Model</div>
-                {models && (
-                  <Select value={selectedModel || models[0]?.id} onValueChange={setSelectedModel}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select model" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {models.map((m) => (
-                        <SelectItem key={m.id} value={m.id} className="text-xs">
-                          {m.provider}: {m.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-
                 <div className="text-sm font-semibold">GitHub</div>
                 <Button
                   variant="outline"

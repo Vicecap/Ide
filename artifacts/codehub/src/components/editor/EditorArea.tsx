@@ -29,15 +29,71 @@ function getLanguage(path: string | null): string {
   return "plaintext";
 }
 
+// ── Word-level suggestion helpers ──────────────────────────────────────────
+function toCamelCase(s: string) {
+  return s.replace(/[-_\s]+(.)/g, (_, c: string) => c.toUpperCase()).replace(/^(.)/, (c: string) => c.toLowerCase());
+}
+function toSnakeCase(s: string) {
+  return s.replace(/([A-Z])/g, '_$1').replace(/[-\s]+/g, '_').toLowerCase().replace(/^_/, '');
+}
+function toPascalCase(s: string) {
+  const c = toCamelCase(s); return c.charAt(0).toUpperCase() + c.slice(1);
+}
+function toKebabCase(s: string) { return toSnakeCase(s).replace(/_/g, '-'); }
+
+function computeWordSuggestions(word: string): { label: string; value: string }[] {
+  if (word.length < 2) return [];
+  const sugs: { label: string; value: string }[] = [];
+  const upper = word.toUpperCase();
+  const lower = word.toLowerCase();
+  const cap = word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  const camel = toCamelCase(word);
+  const snake = toSnakeCase(word);
+  const pascal = toPascalCase(word);
+  const kebab = toKebabCase(word);
+
+  const isIdentifier = /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(word);
+  const hasMixedCase = /[A-Z]/.test(word) && /[a-z]/.test(word);
+  const hasSeparator = /-|_/.test(word);
+
+  if (isIdentifier && (hasMixedCase || hasSeparator)) {
+    if (camel !== word) sugs.push({ label: 'camelCase', value: camel });
+    if (snake !== word) sugs.push({ label: 'snake_case', value: snake });
+    if (pascal !== word) sugs.push({ label: 'PascalCase', value: pascal });
+    if (kebab !== word) sugs.push({ label: 'kebab-case', value: kebab });
+    if (upper !== word) sugs.push({ label: 'UPPER', value: upper });
+  } else {
+    if (upper !== word) sugs.push({ label: 'UPPER', value: upper });
+    if (lower !== word) sugs.push({ label: 'lower', value: lower });
+    if (cap !== word && cap !== upper) sugs.push({ label: 'Capitalize', value: cap });
+    if (isIdentifier && word.length > 3) {
+      if (camel !== word && camel !== lower) sugs.push({ label: 'camelCase', value: camel });
+      if (pascal !== word && pascal !== cap) sugs.push({ label: 'PascalCase', value: pascal });
+    }
+  }
+  return sugs.slice(0, 5);
+}
+
+interface WordPopup {
+  word: string;
+  x: number;
+  y: number;
+  startLine: number; startCol: number; endLine: number; endCol: number;
+  suggestions: { label: string; value: string }[];
+}
+
 export function EditorArea() {
   const { openFiles, activeFilePath, closeFile, openFile, setFileDirty, setAiFileContext, vpsFileContents, saveVpsFile } = useWorkspaceStore();
   const { theme } = useTheme();
   const queryClient = useQueryClient();
   const editorRef = useRef<unknown>(null);
+  const monacoRef = useRef<unknown>(null);
+  const monacoContainerRef = useRef<HTMLDivElement>(null);
   const [wordWrap, setWordWrap] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showPreviewDialog, setShowPreviewDialog] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [wordPopup, setWordPopup] = useState<WordPopup | null>(null);
 
   const isHtmlFile = activeFilePath?.endsWith(".html") || activeFilePath?.endsWith(".htm");
 
@@ -126,6 +182,18 @@ export function EditorArea() {
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+
+  const applyWordSuggestion = useCallback((value: string, popup: WordPopup) => {
+    const editor = editorRef.current as { executeEdits: (s: string, edits: unknown[]) => void; focus: () => void } | null;
+    const monaco = monacoRef.current as { Range: new (sl: number, sc: number, el: number, ec: number) => unknown } | null;
+    if (!editor || !monaco) return;
+    editor.executeEdits('word-suggestion', [{
+      range: new monaco.Range(popup.startLine, popup.startCol, popup.endLine, popup.endCol),
+      text: value,
+    }]);
+    setWordPopup(null);
+    editor.focus();
+  }, []);
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -295,7 +363,7 @@ export function EditorArea() {
       </Dialog>
 
       {/* Monaco editor */}
-      <div className="flex-1 min-h-0 relative">
+      <div ref={monacoContainerRef} className="flex-1 min-h-0 relative" style={{ touchAction: 'none' }}>
         {isLoading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50 backdrop-blur-sm">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
@@ -307,7 +375,37 @@ export function EditorArea() {
           theme={theme === "dark" ? "vs-dark" : "vs"}
           value={localContent}
           onChange={handleEditorChange}
-          onMount={(editor) => { editorRef.current = editor; }}
+          onMount={(editor, monaco) => {
+            editorRef.current = editor;
+            monacoRef.current = monaco;
+
+            editor.onDidChangeCursorPosition(() => {
+              const position = editor.getPosition();
+              if (!position) { setWordPopup(null); return; }
+              const model = editor.getModel();
+              if (!model) { setWordPopup(null); return; }
+              const wordInfo = model.getWordAtPosition(position);
+              if (!wordInfo?.word || wordInfo.word.length < 2) { setWordPopup(null); return; }
+              const scrolledPos = editor.getScrolledVisiblePosition(position);
+              if (!scrolledPos) { setWordPopup(null); return; }
+              const container = monacoContainerRef.current;
+              if (!container) { setWordPopup(null); return; }
+              const rect = container.getBoundingClientRect();
+              const suggestions = computeWordSuggestions(wordInfo.word);
+              if (!suggestions.length) { setWordPopup(null); return; }
+              setWordPopup({
+                word: wordInfo.word,
+                x: rect.left + scrolledPos.left + ((wordInfo.endColumn - wordInfo.startColumn) * 7) / 2,
+                y: rect.top + scrolledPos.top,
+                startLine: position.lineNumber, startCol: wordInfo.startColumn,
+                endLine: position.lineNumber, endCol: wordInfo.endColumn,
+                suggestions,
+              });
+            });
+
+            editor.onDidBlurEditorWidget(() => setWordPopup(null));
+            editor.onDidScrollChange(() => setWordPopup(null));
+          }}
           options={{
             minimap: { enabled: false },
             fontSize: 14,
@@ -320,6 +418,10 @@ export function EditorArea() {
             cursorSmoothCaretAnimation: "on",
             formatOnPaste: true,
             wordWrap: wordWrap ? "on" : "off",
+            scrollbar: { alwaysConsumeMouseWheel: false, verticalScrollbarSize: 6, horizontalScrollbarSize: 6 },
+            fastScrollSensitivity: 5,
+            mouseWheelScrollSensitivity: 1,
+            overviewRulerLanes: 0,
           }}
         />
 
@@ -345,6 +447,32 @@ export function EditorArea() {
             className="shadow-lg"
           />
         </div>
+
+        {/* Word suggestion popup */}
+        {wordPopup && (
+          <div
+            className="fixed z-50 flex items-center gap-1 bg-popover border border-border/80 rounded-lg shadow-xl px-1.5 py-1 pointer-events-auto"
+            style={{
+              left: wordPopup.x,
+              top: wordPopup.y - 4,
+              transform: 'translateX(-50%) translateY(-100%)',
+            }}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <span className="text-[10px] text-muted-foreground/60 px-1 font-mono border-r border-border/50 mr-0.5 pr-2 truncate max-w-[60px]">
+              {wordPopup.word}
+            </span>
+            {wordPopup.suggestions.map((s) => (
+              <button
+                key={s.label}
+                className="text-[11px] px-2 py-0.5 rounded-md hover:bg-primary/10 hover:text-primary font-mono transition-colors whitespace-nowrap"
+                onClick={() => applyWordSuggestion(s.value, wordPopup)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

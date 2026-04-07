@@ -1,12 +1,11 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useSendChatMessage, useListModels, useCreateChatSession, getListChatSessionsQueryKey, getGetChatSessionQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Bot, Send, Sparkles, X, FileCode, Loader2 } from "lucide-react";
+import { Bot, Send, Sparkles, X, FileCode, Loader2, Search, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 interface AiDropdownProps {
@@ -49,7 +48,17 @@ export function AiDropdown({
   const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [lastResponse, setLastResponse] = useState<string | null>(null);
+  const [modelSearch, setModelSearch] = useState("");
+  const [showModelList, setShowModelList] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const modelSearchRef = useRef<HTMLInputElement>(null);
+
+  const filteredModels = useMemo(() => {
+    if (!models) return [];
+    if (!modelSearch.trim()) return models;
+    const q = modelSearch.toLowerCase();
+    return models.filter(m => m.name.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q));
+  }, [models, modelSearch]);
 
   const effectiveModel = selectedModel || models?.[0]?.id || "";
 
@@ -137,9 +146,11 @@ export function AiDropdown({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
-        className="w-[340px] p-0 shadow-2xl border-border/60"
+        className="w-[min(340px,calc(100vw-16px))] p-0 shadow-2xl border-border/60"
         align="start"
         sideOffset={6}
+        collisionPadding={8}
+        onInteractOutside={() => { setShowModelList(false); setModelSearch(""); }}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card/80">
@@ -153,20 +164,55 @@ export function AiDropdown({
         </div>
 
         <div className="p-3 flex flex-col gap-2.5">
-          {/* Model selector */}
+          {/* Model selector — searchable */}
           {models && models.length > 0 && (
-            <Select value={effectiveModel} onValueChange={setSelectedModel}>
-              <SelectTrigger className="h-7 text-xs">
-                <SelectValue placeholder="Select model" />
-              </SelectTrigger>
-              <SelectContent>
-                {models.map((m) => (
-                  <SelectItem key={m.id} value={m.id} className="text-xs">
-                    <span className="text-muted-foreground">{m.provider}:</span> {m.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="relative">
+              <button
+                className="w-full flex items-center justify-between gap-2 h-8 px-2.5 rounded-md border border-input bg-background text-xs hover:bg-accent transition-colors"
+                onClick={() => {
+                  setShowModelList(v => !v);
+                  setTimeout(() => modelSearchRef.current?.focus(), 50);
+                }}
+              >
+                <span className="truncate text-left">
+                  {models.find(m => m.id === effectiveModel)?.name ?? "Select model"}
+                </span>
+                <ChevronDown className={`w-3 h-3 text-muted-foreground shrink-0 transition-transform ${showModelList ? "rotate-180" : ""}`} />
+              </button>
+
+              {showModelList && (
+                <div className="absolute top-full left-0 right-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-xl overflow-hidden">
+                  <div className="p-1.5 border-b border-border">
+                    <div className="flex items-center gap-1.5 px-2 bg-muted/50 rounded-md">
+                      <Search className="w-3 h-3 text-muted-foreground shrink-0" />
+                      <input
+                        ref={modelSearchRef}
+                        className="flex-1 bg-transparent text-xs py-1.5 outline-none placeholder:text-muted-foreground"
+                        placeholder="Search models…"
+                        value={modelSearch}
+                        onChange={e => setModelSearch(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto">
+                    {filteredModels.length === 0 ? (
+                      <div className="text-xs text-muted-foreground text-center py-3">No models found</div>
+                    ) : (
+                      filteredModels.map(m => (
+                        <button
+                          key={m.id}
+                          className={`w-full flex items-center gap-2 px-3 py-2 text-left text-xs hover:bg-accent transition-colors ${m.id === effectiveModel ? "bg-primary/10 text-primary" : ""}`}
+                          onClick={() => { setSelectedModel(m.id); setShowModelList(false); setModelSearch(""); }}
+                        >
+                          <span className="text-muted-foreground w-16 shrink-0 truncate">{m.provider}</span>
+                          <span className="truncate">{m.name}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           {/* Context badge */}
