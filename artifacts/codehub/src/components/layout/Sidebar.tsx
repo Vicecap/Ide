@@ -134,7 +134,7 @@ export function Sidebar() {
   const filteredFiles = files?.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="w-full md:w-64 md:border-r border-border bg-sidebar flex flex-col h-full">
+    <div className="absolute inset-0 md:static md:w-64 md:border-r border-border bg-sidebar flex flex-col overflow-hidden">
       {/* Tab selector — no Tooltip on touch devices (causes sticky tooltips on mobile) */}
       <div className="flex border-b border-border">
         <button
@@ -194,7 +194,7 @@ export function Sidebar() {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <DialogContent>
+                  <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-sm">
                     <DialogHeader>
                       <DialogTitle>Create New {newFileType === "file" ? "File" : "Folder"}</DialogTitle>
                     </DialogHeader>

@@ -3,7 +3,7 @@ import Editor from "@monaco-editor/react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey, getListFilesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe, FilePlus2 } from "lucide-react";
+import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe, FilePlus2, RefreshCcw } from "lucide-react";
 import { useTheme } from "@/App";
 import { Button } from "@/components/ui/button";
 import { AiDropdown } from "@/components/AiDropdown";
@@ -256,6 +256,12 @@ export function EditorArea() {
   const [showPreviewDialog, setShowPreviewDialog] = useState(false);
   const [previewDialogTab, setPreviewDialogTab] = useState<"project" | "api" | "url">("project");
   const [previewUrl, setPreviewUrl] = useState("");
+  // Live embedded browser
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string>(() => {
+    try { return localStorage.getItem("codehub_preview_url") || window.location.origin + "/"; }
+    catch { return "/"; }
+  });
+  const [iframeReloadKey, setIframeReloadKey] = useState(0);
   const [apiMethod, setApiMethod] = useState("GET");
   const [apiPath, setApiPath] = useState("/api/");
   const [apiHeaders, setApiHeaders] = useState('{"Content-Type": "application/json"}');
@@ -567,7 +573,7 @@ export function EditorArea() {
 
       {/* Preview / API Tester dialog */}
       <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>
-        <DialogContent className="max-w-[min(640px,96vw)] max-h-[90vh] flex flex-col p-0 gap-0">
+        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-5xl h-[92dvh] flex flex-col p-0 gap-0">
           <DialogHeader className="px-4 pt-4 pb-0 shrink-0">
             <DialogTitle className="flex items-center gap-2 text-sm">
               <Eye className="w-4 h-4 text-primary" />
@@ -597,47 +603,80 @@ export function EditorArea() {
             ))}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4">
-            {/* ── Project Preview tab ── */}
+          <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            {/* ── Project Preview / Live Browser tab ── */}
             {previewDialogTab === "project" && (
-              <div className="flex flex-col gap-3">
-                <p className="text-xs text-muted-foreground">
-                  Opens your full project as a live web page. All relative imports (CSS, JS) resolve correctly via the same origin.
-                </p>
-                <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs font-mono text-muted-foreground">
-                  {window.location.origin}/api/files/serve/
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    className="flex-1 gap-1.5"
-                    onClick={() => { window.open("/api/files/serve/", "_blank"); setShowPreviewDialog(false); }}
+              <div className="flex flex-col h-full">
+                {/* Browser bar */}
+                <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card/50 shrink-0">
+                  <div className="flex gap-1 shrink-0">
+                    <span className="w-3 h-3 rounded-full bg-red-500/70" />
+                    <span className="w-3 h-3 rounded-full bg-amber-500/70" />
+                    <span className="w-3 h-3 rounded-full bg-green-500/70" />
+                  </div>
+                  <input
+                    className="flex-1 h-8 rounded-md bg-background border border-border px-3 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                    style={{ fontSize: "16px" }}
+                    value={livePreviewUrl}
+                    onChange={e => {
+                      setLivePreviewUrl(e.target.value);
+                      try { localStorage.setItem("codehub_preview_url", e.target.value); } catch { /* ignore */ }
+                    }}
+                    onKeyDown={e => { if (e.key === "Enter") setIframeReloadKey(k => k + 1); }}
+                    placeholder="https://your-app.com or http://your-vps-ip:3000"
+                  />
+                  <button
+                    className="shrink-0 p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => setIframeReloadKey(k => k + 1)}
+                    title="Reload"
                   >
-                    <Globe className="w-3.5 h-3.5" />
-                    Open Project (index.html)
-                  </Button>
-                  {isHtmlFile && activeFilePath && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="flex-1 gap-1.5"
+                    <RefreshCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    className="shrink-0 p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => window.open(livePreviewUrl, "_blank")}
+                    title="Open in new tab"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {/* Quick presets */}
+                <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border bg-card/30 shrink-0 overflow-x-auto">
+                  <span className="text-[10px] text-muted-foreground shrink-0">Quick:</span>
+                  {[
+                    { label: "This App", url: window.location.origin + "/" },
+                    { label: "/api/", url: window.location.origin + "/api/" },
+                    { label: "localhost:3000", url: "http://localhost:3000/" },
+                    { label: "localhost:8080", url: "http://localhost:8080/" },
+                    { label: "localhost:5173", url: "http://localhost:5173/" },
+                  ].map(({ label, url }) => (
+                    <button
+                      key={url}
+                      className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
                       onClick={() => {
-                        const seg = activeFilePath.replace(/^\//, "");
-                        window.open(`/api/files/serve/${seg}`, "_blank");
-                        setShowPreviewDialog(false);
+                        setLivePreviewUrl(url);
+                        try { localStorage.setItem("codehub_preview_url", url); } catch { /* ignore */ }
+                        setIframeReloadKey(k => k + 1);
                       }}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Open {fileName}
-                    </Button>
-                  )}
+                    >{label}</button>
+                  ))}
+                </div>
+                {/* Iframe */}
+                <div className="flex-1 bg-white overflow-hidden">
+                  <iframe
+                    key={iframeReloadKey}
+                    src={livePreviewUrl}
+                    className="w-full h-full border-none"
+                    title="Live Preview"
+                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
+                  />
                 </div>
               </div>
             )}
 
             {/* ── API Tester tab ── */}
             {previewDialogTab === "api" && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 overflow-y-auto flex-1 p-4">
                 {/* Method + Path */}
                 <div className="flex gap-2">
                   <Select value={apiMethod} onValueChange={setApiMethod}>
@@ -710,7 +749,7 @@ export function EditorArea() {
 
             {/* ── External URL tab ── */}
             {previewDialogTab === "url" && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3 overflow-y-auto flex-1 p-4">
                 <p className="text-xs text-muted-foreground">Open any running app or external URL in a new tab.</p>
                 <Input
                   placeholder="https://your-app.com or http://localhost:3000"

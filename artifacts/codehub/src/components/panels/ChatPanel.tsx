@@ -100,14 +100,38 @@ function MessageContent({ content }: { content: string }) {
           const lines = part.slice(3).split("\n");
           const lang = lines[0].trim();
           const code = lines.slice(1).join("\n").replace(/```$/, "").trim();
-          return (
-            <CodeBlock key={i} lang={lang} code={code} />
-          );
+          return <CodeBlock key={i} lang={lang} code={code} />;
         }
-        return <span key={i} className="whitespace-pre-wrap">{part}</span>;
+        return <TextWithLinks key={i} text={part} />;
       })}
     </div>
   );
+}
+
+/** Renders a text segment with URLs turned into tappable blue links */
+function TextWithLinks({ text }: { text: string }) {
+  const nodes: React.ReactNode[] = [];
+  const urlRegex = /https?:\/\/[^\s<>"'`)\]]+/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = urlRegex.exec(text)) !== null) {
+    if (m.index > last) nodes.push(<span key={`t-${last}`} className="whitespace-pre-wrap">{text.slice(last, m.index)}</span>);
+    // Strip trailing punctuation so "check https://foo.com." doesn't include the dot
+    const url = m[0].replace(/[.,;:!?)]+$/, "");
+    nodes.push(
+      <a
+        key={`u-${m.index}`}
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={e => e.stopPropagation()}
+        className="text-cyan-400 underline underline-offset-2 break-all hover:text-cyan-300 active:text-cyan-200 transition-colors"
+      >{url}</a>
+    );
+    last = m.index + url.length;
+  }
+  if (last < text.length) nodes.push(<span key={`t-${last}`} className="whitespace-pre-wrap">{text.slice(last)}</span>);
+  return <>{nodes}</>;
 }
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
