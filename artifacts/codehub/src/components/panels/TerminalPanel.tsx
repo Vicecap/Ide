@@ -490,34 +490,34 @@ export function TerminalPanel() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2">
+          <div className="space-y-4 py-2">
             <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-2 space-y-1">
-                <Label className="text-xs">Host / IP</Label>
-                <Input placeholder="192.168.1.1" value={form.host} onChange={(e) => setForm((p) => ({ ...p, host: e.target.value }))} className="h-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
+              <div className="col-span-2 space-y-1.5">
+                <Label className="text-sm font-medium">Host / IP</Label>
+                <Input placeholder="192.168.1.1" value={form.host} onChange={(e) => setForm((p) => ({ ...p, host: e.target.value }))} className="h-10 font-mono" style={{ fontSize: "16px" }} disabled={connecting} />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Port</Label>
-                <Input placeholder="22" value={form.port} onChange={(e) => setForm((p) => ({ ...p, port: e.target.value }))} className="h-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
+              <div className="space-y-1.5">
+                <Label className="text-sm font-medium">Port</Label>
+                <Input placeholder="22" value={form.port} onChange={(e) => setForm((p) => ({ ...p, port: e.target.value }))} className="h-10 font-mono" style={{ fontSize: "16px" }} disabled={connecting} />
               </div>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Username</Label>
-              <Input placeholder="root" value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} className="h-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Username</Label>
+              <Input placeholder="root" value={form.username} onChange={(e) => setForm((p) => ({ ...p, username: e.target.value }))} className="h-10 font-mono" style={{ fontSize: "16px" }} disabled={connecting} />
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Password</Label>
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Password</Label>
               <div className="relative">
-                <Input type={showPass ? "text" : "password"} placeholder="Leave empty to use SSH key" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-8 pr-8 font-mono text-sm" style={{ fontSize: "16px" }} disabled={connecting} />
-                <button type="button" onClick={() => setShowPass((v) => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                  {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <Input type={showPass ? "text" : "password"} placeholder="Leave empty to use SSH key" value={form.password} onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))} className="h-10 pr-10 font-mono" style={{ fontSize: "16px" }} disabled={connecting} />
+                <button type="button" onClick={() => setShowPass((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground">
+                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Private Key (paste PEM)</Label>
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Private Key (paste PEM)</Label>
               <textarea
-                className="w-full h-20 rounded-md border border-input bg-background px-3 py-2 text-xs font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                className="w-full h-24 rounded-md border border-input bg-background px-3 py-2 font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
                 style={{ fontSize: "16px" }}
                 placeholder={"-----BEGIN RSA PRIVATE KEY-----\n..."}
                 value={form.privateKey}
@@ -550,15 +550,15 @@ export function TerminalPanel() {
             )}
           </div>
 
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => {
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" className="h-11 text-base" onClick={() => {
               connectingVpsRef.current = false;
               setConnecting(false);
               setConnectError(null);
               setShowSshDialog(false);
             }}>Cancel</Button>
-            <Button size="sm" onClick={handleSshConnect} disabled={!form.host || connecting || connectOk} className="gap-2">
-              {connecting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : connectOk ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Server className="w-3.5 h-3.5" />}
+            <Button className="h-11 text-base gap-2" onClick={handleSshConnect} disabled={!form.host || connecting || connectOk}>
+              {connecting ? <Loader2 className="w-4 h-4 animate-spin" /> : connectOk ? <CheckCircle2 className="w-4 h-4" /> : <Server className="w-4 h-4" />}
               {connecting ? "Connecting…" : connectOk ? "Connected" : connectError ? "Retry" : "Connect"}
             </Button>
           </DialogFooter>

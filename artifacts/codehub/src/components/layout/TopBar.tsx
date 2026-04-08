@@ -221,28 +221,29 @@ export function TopBar() {
                 <Menu className="w-4 h-4" />
               </Button>
             </SheetTrigger>
-            <SheetContent side="right" className="w-[300px]">
-              <div className="flex flex-col gap-4 py-4">
-                <div className="text-sm font-semibold">GitHub</div>
+            <SheetContent side="right" className="w-[min(calc(100vw-3rem),360px)] p-5">
+              <div className="flex flex-col gap-5 py-2">
+                <div className="font-semibold text-base">GitHub</div>
                 <Button
+                  size="lg"
                   variant="outline"
-                  className="gap-2 justify-start"
+                  className="gap-2 justify-start text-base h-12"
                   onClick={() => setSidebarTab("github")}
                 >
-                  <Github className="w-4 h-4" />
+                  <Github className="w-5 h-5" />
                   {githubConnected ? "View Repositories" : "Connect GitHub"}
-                  {githubConnected && <Badge variant="secondary" className="ml-auto text-xs">Connected</Badge>}
+                  {githubConnected && <Badge variant="secondary" className="ml-auto text-sm">Connected</Badge>}
                 </Button>
 
                 {aiFileContext && (
                   <>
-                    <div className="text-sm font-semibold">AI Assistant</div>
+                    <div className="font-semibold text-base">AI Assistant</div>
                     <AiDropdown
                       codeContext={aiFileContext}
                       contextLabel={currentFileName}
                       placeholder="Ask AI..."
                       variant="button"
-                      className="w-full justify-start"
+                      className="w-full justify-start text-base h-12"
                     />
                   </>
                 )}
