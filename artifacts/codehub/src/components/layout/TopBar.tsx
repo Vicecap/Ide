@@ -3,12 +3,13 @@ import { useTheme } from "@/App";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useListModels } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, Play, Menu, Code2, Github, CheckCircle2, Search, ChevronDown, LogIn, LogOut, User, Crown, Zap } from "lucide-react";
+import { Moon, Sun, Play, Menu, Code2, Github, CheckCircle2, Search, ChevronDown, LogIn, LogOut, Crown, Zap, Server, BarChart2, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { AiDropdown } from "@/components/AiDropdown";
 import { Badge } from "@/components/ui/badge";
 import { useUser, useClerk, Show } from "@clerk/react";
 import { useLocation } from "wouter";
+import { cn } from "@/lib/utils";
 
 function ModelPicker({
   models,
@@ -91,44 +92,131 @@ function UserButton() {
   const { signOut } = useClerk();
   const [, setLocation] = useLocation();
   const [open, setOpen] = useState(false);
+  const { userPlan, userVpsCount } = useWorkspaceStore();
 
   if (!isLoaded) return null;
+
+  const isPro = userPlan === "pro";
+  const vpsLimit = isPro ? Infinity : 2;
+  const vpsUsedPct = isPro ? 0 : Math.min((userVpsCount / 2) * 100, 100);
 
   return (
     <div className="relative">
       <Show when="signed-in">
+        {/* Avatar trigger */}
         <button
           onClick={() => setOpen(v => !v)}
-          className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-600 hover:bg-purple-500 transition-colors overflow-hidden text-xs font-bold text-white shrink-0"
-          title={user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? "Account"}
+          className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-600 hover:bg-purple-500 transition-colors overflow-hidden text-xs font-bold text-white shrink-0 ring-2 ring-transparent hover:ring-purple-400/50"
+          title="My account"
         >
           {user?.imageUrl
             ? <img src={user.imageUrl} alt="" className="w-full h-full object-cover" />
             : <span>{(user?.firstName?.[0] ?? user?.primaryEmailAddress?.emailAddress?.[0] ?? "U").toUpperCase()}</span>}
         </button>
+
+        {/* Full-screen overlay + profile sheet */}
         {open && (
           <>
-            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-            <div className="absolute right-0 top-full mt-1 z-50 bg-popover border border-border rounded-xl shadow-xl w-56 overflow-hidden">
-              <div className="px-4 py-3 border-b border-border">
-                <div className="text-xs font-semibold truncate">{user?.fullName ?? "User"}</div>
-                <div className="text-[10px] text-muted-foreground truncate">{user?.primaryEmailAddress?.emailAddress}</div>
-                <div className="flex items-center gap-1 mt-1.5">
-                  <Crown className="w-3 h-3 text-yellow-400" />
-                  <span className="text-[10px] text-yellow-400 font-medium">Free Plan</span>
+            <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" onClick={() => setOpen(false)} />
+            <div className="fixed right-3 top-14 z-50 w-72 bg-[#161b22] border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
+              {/* Close */}
+              <button
+                onClick={() => setOpen(false)}
+                className="absolute right-3 top-3 p-1 rounded-lg text-white/30 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Identity */}
+              <div className="px-4 pt-4 pb-3 border-b border-white/8">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-11 h-11 rounded-full bg-purple-600 flex items-center justify-center text-base font-bold text-white shrink-0 overflow-hidden">
+                    {user?.imageUrl
+                      ? <img src={user.imageUrl} alt="" className="w-full h-full object-cover" />
+                      : (user?.firstName?.[0] ?? user?.primaryEmailAddress?.emailAddress?.[0] ?? "U").toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold truncate text-white">{user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? "User"}</div>
+                    <div className="text-[11px] text-white/40 truncate">{user?.primaryEmailAddress?.emailAddress}</div>
+                  </div>
+                </div>
+
+                {/* Plan badge */}
+                <div className={cn(
+                  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border",
+                  isPro
+                    ? "bg-purple-500/15 border-purple-500/30 text-purple-300"
+                    : "bg-white/5 border-white/10 text-white/50"
+                )}>
+                  <Crown className={cn("w-3 h-3", isPro ? "text-yellow-400" : "text-white/30")} />
+                  {isPro ? "Pro Plan" : "Free Plan"}
                 </div>
               </div>
-              <div className="p-1">
-                <button
-                  onClick={() => { setOpen(false); setLocation("/billing"); }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-white/70 hover:bg-accent rounded-lg transition-colors"
-                >
-                  <Zap className="w-3.5 h-3.5 text-purple-400" />
-                  Upgrade to Pro
-                </button>
+
+              {/* Usage stats */}
+              <div className="px-4 py-3 border-b border-white/8 space-y-3">
+                <div className="flex items-center gap-2 mb-1">
+                  <BarChart2 className="w-3.5 h-3.5 text-white/30" />
+                  <span className="text-[11px] text-white/40 font-medium uppercase tracking-wide">Usage</span>
+                </div>
+
+                {/* VPS connections */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-1.5 text-[11px] text-white/60">
+                      <Server className="w-3 h-3" />
+                      VPS Connections
+                    </div>
+                    <span className="text-[11px] text-white/60 font-mono">
+                      {userVpsCount} / {isPro ? "∞" : "2"}
+                    </span>
+                  </div>
+                  {!isPro && (
+                    <div className="w-full h-1 bg-white/8 rounded-full overflow-hidden">
+                      <div
+                        className={cn("h-full rounded-full transition-all", vpsUsedPct >= 100 ? "bg-red-500" : "bg-purple-500")}
+                        style={{ width: `${vpsUsedPct}%` }}
+                      />
+                    </div>
+                  )}
+                  {isPro && (
+                    <div className="w-full h-1 bg-purple-500/20 rounded-full" />
+                  )}
+                </div>
+
+                {/* AI models */}
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-[11px] text-white/60">
+                    <Zap className="w-3 h-3" />
+                    AI Models
+                  </div>
+                  <span className="text-[11px] text-emerald-400 font-mono">43 available</span>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="p-2 space-y-0.5">
+                {!isPro && (
+                  <button
+                    onClick={() => { setOpen(false); setLocation("/billing"); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300 text-xs font-medium hover:bg-purple-500/20 transition-colors"
+                  >
+                    <Crown className="w-3.5 h-3.5 text-yellow-400" />
+                    Upgrade to Pro — $9/mo
+                  </button>
+                )}
+                {isPro && (
+                  <button
+                    onClick={() => { setOpen(false); setLocation("/billing"); }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-white/60 text-xs hover:bg-white/5 transition-colors"
+                  >
+                    <Crown className="w-3.5 h-3.5 text-yellow-400" />
+                    Manage subscription
+                  </button>
+                )}
                 <button
                   onClick={() => { setOpen(false); signOut().then(() => setLocation("/")); }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-white/70 hover:bg-accent rounded-lg transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-white/50 text-xs hover:bg-white/5 hover:text-white/80 transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Sign out
@@ -138,6 +226,7 @@ function UserButton() {
           </>
         )}
       </Show>
+
       <Show when="signed-out">
         <button
           onClick={() => setLocation("/sign-in")}

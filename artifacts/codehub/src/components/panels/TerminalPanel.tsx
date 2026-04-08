@@ -71,12 +71,12 @@ function newProfileId() {
 export function TerminalPanel() {
   const {
     setVpsConnected, setVpsFiles, setVpsFileContent,
-    setVpsSendMessage, setSidebarTab, setActiveTab,
+    setVpsSendMessage, setSidebarTab, setSidebarOpen, setActiveTab,
     vpsProfiles, lastVpsConfig,
     saveVpsProfile, deleteVpsProfile, setLastVpsConfig,
     vpsStats, setVpsStats,
     setVpsAdvancedStats, setVpsActionResult,
-    selectedModel,
+    selectedModel, setUserVpsCount,
   } = useWorkspaceStore();
 
   const [termSubTab, setTermSubTab] = useState<"terminal" | "monitor" | "auto">("terminal");
@@ -240,6 +240,18 @@ export function TerminalPanel() {
             setConnecting(false);
             setConnectOk(true);
             startStats(ws);
+            // Auto-load VPS filesystem and switch sidebar to VPS view
+            setTimeout(() => {
+              ws.send(JSON.stringify({ type: "vps_list_files", path: "/" }));
+              setSidebarTab("vps");
+              setSidebarOpen(true);
+              // Refresh VPS count in profile
+              const base = (import.meta.env.BASE_URL ?? "").replace(/\/$/, "");
+              fetch(`${base}/api/vps/connections`)
+                .then(r => r.ok ? r.json() : [])
+                .then(list => { if (Array.isArray(list)) setUserVpsCount(list.length); })
+                .catch(() => {});
+            }, 600);
             setTimeout(() => {
               setShowSshDialog(false);
               setConnectOk(false);

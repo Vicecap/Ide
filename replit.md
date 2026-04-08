@@ -21,11 +21,81 @@ scripts/            → Post-merge setup scripts
 ### Tech Stack
 - **Frontend**: React 18, Vite, TailwindCSS, shadcn/ui, Zustand, Monaco Editor, xterm.js
 - **Backend**: Express.js, pino logging, WebSocket (ws), ssh2
+- **Auth**: Clerk (JWT + Google OAuth) — `@clerk/express` + `@clerk/react`
 - **Database**: PostgreSQL via Drizzle ORM
 - **AI**: External API at `http://145.223.69.146:3016` — 43 models across groq/cerebras/qwen providers
 - **State**: Zustand store at `artifacts/codehub/src/store/workspace.ts`
 
 ## Key Features
+
+### Authentication (Clerk)
+- `ClerkProvider` wraps entire app in `App.tsx`
+- `/sign-in` and `/sign-up` pages with `routing="path"`, `afterSignInUrl="/workspace"`, `afterSignUpUrl="/workspace"`
+- Forgot/reset password available on sign-in page (Clerk built-in)
+- `WorkspaceRoute` guards `/workspace` — redirects signed-out users to `/`
+- `UserSyncer` component: on first sign-in, calls `POST /api/users/sync` → stores real plan in Zustand store; also fetches VPS count
+- **Browser-persistent sessions**: Clerk stores session token in localStorage/cookie — survives refresh
+- `requireAuth` middleware in `artifacts/api-server/src/middlewares/requireAuth.ts` — attaches `req.userId` and `req.userPlan`
+
+### User Profile Sheet (TopBar)
+- Avatar button opens a full profile card (fixed overlay, 72px wide)
+- Shows: name, email, plan badge (Free/Pro — reads from `userPlan` in Zustand store, updated by `UserSyncer`)
+- **Usage stats**: VPS connections used vs limit (progress bar + counter), AI models count
+- **Free plan**: progress bar turns red at 2/2 VPS; shows "Upgrade to Pro — $9/mo" button
+- **Pro plan**: shows "Manage subscription" link, unlimited VPS indicator
+- Sign out button
+- `userPlan` and `userVpsCount` in Zustand store (set by `UserSyncer` after sync API call)
+
+### Per-User VPS Connections (DB-backed)
+- `users` table: `id` (Clerk user ID), `email`, `name`, `plan` (free/pro), stripe fields, timestamps
+- `vps_connections` table: `id`, `userId`, `name`, `host`, `port`, `username`, `password`, `privateKey`, deploy fields, timestamps
+- API routes in `artifacts/api-server/src/routes/vps.ts`:
+  - `POST /api/users/sync` — upserts user, returns user with real plan (preserves plan on conflict)
+  - `GET /api/vps/connections` — lists user's VPS connections (password/privateKey masked)
+  - `POST /api/vps/connections` — creates new connection (enforces 2 limit on free plan)
+  - `PUT /api/vps/connections/:id` — updates connection
+  - `DELETE /api/vps/connections/:id` — deletes connection
+  - `GET /api/vps/connections/:id/credentials` — returns unmasked credentials for SSH
+
+### Admin Dashboard
+- URL: `/admin?key=ADMIN_SECRET`
+- `ADMIN_SECRET` stored as shared env var (48-char hex, generated at setup)
+- Backend: `artifacts/api-server/src/routes/admin.ts` — `GET /api/admin/users`, `PATCH /api/admin/users/:id/plan`, `DELETE /api/admin/users/:id`
+- Frontend: `artifacts/codehub/src/pages/admin.tsx` — lists all users with VPS count, plan badge, upgrade/downgrade buttons, delete, search, stats bar
+- Key-based auth — 403 on wrong key, no Clerk dependency
+
+### VPS Advanced Monitor (`VpsMonitor.tsx`)
+- **Terminal | Monitor | ⚡ Auto** tab switcher in TerminalPanel toolbar
+- **Monitor tab**: auto-polls `vps_advanced_stats` every 30s when SSH connected; refreshable manually
+- **CPU / RAM / Disk gauges**: animated circular gauges with color coding (green/yellow/red thresholds)
+- **PM2 Processes table**: tap any row to expand inline action buttons (Restart / Stop or Start / Logs / Flush logs / Delete)
+- **Docker Containers table**: tap any row to expand (Start/Stop / Restart / Logs / Remove)
+- **Recent Errors list**: journalctl error entries; tap to get systemctl actions (Restart/Status/View logs)
+- **Action result toast**: slides up from bottom, shows success/failure + truncated output; auto-dismisses after 8s
+- **WS protocol**: `vps_advanced_stats` → `{ cpu, ramUsed, ramTotal, diskUsed, diskTotal, diskPercent, pm2[], docker[], crashes[] }`; `vps_exec_action` `{action, target}` → `vps_action_result` `{success, output}`
+- **17 supported actions**: pm2_{restart,stop,start,delete,logs,flush}, docker_{start,stop,restart,remove,logs}, systemctl_{restart,stop,status,start}, journalctl_view, df_h, free_m, uptime
+
+### AI VPS Automation (`AiAutoPanel.tsx` — ⚡ Auto tab)
+- Type any goal in natural language → AI generates a step-by-step bash plan
+- Steps execute sequentially via SSH with live per-step status (pending → running → done/error)
+- Tap any done step to expand its output
+- **Deploy recipe**: configure git dir, build command, restart command → one-tap deploy via `git pull` → build → restart
+- Uses `vps_exec_action` WS message with `action: "exec"`, `target: cmd`
+
+### SSH Terminal (`/api/terminal` WebSocket)
+- WebSocket server at `/api/terminal`
+- Local bash shell spawned with `script -q -e -c "bash --login" /dev/null` for proper PTY
+- SSH to VPS via password or private key (ssh2 package); `tryKeyboard: true`, `hostVerifier: () => true`, `readyTimeout: 25000`
+- **On SSH connect**: auto-lists VPS filesystem AND auto-switches sidebar to VPS tab (via `setSidebarTab("vps")` + `setSidebarOpen(true)` in TerminalPanel)
+- **VPS file browser (sidebar VPS tab)**:
+  - Single-pass `find / ... -maxdepth 8 -printf '%p\t%y\n'` pruning `/proc /sys /dev /run /snap /boot`
+  - Results via `{ type: "vps_files", files: VpsFile[] }` WebSocket message
+  - Searchable tree view in VpsBrowser; Refresh button sends `vps_list_files` to server (re-runs find)
+  - Click any file → `vps_read_file` → backend `cat`s → `vps_file_content` response
+  - File opens in Monaco with server icon; AI gets content as context automatically
+  - Save (Ctrl+S) sends `vps_write_file` → backend writes via heredoc SSH exec
+- Client can send `vps_list_files` to refresh file tree at any time
+- `killedForSsh = true` before SSH handoff prevents WS close being treated as session end
 
 ### AI Chat (`/api/chat`)
 - 43 AI models selectable per conversation, grouped by provider (groq / cerebras / qwen)
@@ -56,44 +126,21 @@ scripts/            → Post-merge setup scripts
 - AI inline assistant triggered via toolbar or text selection
 - Auto-save on change
 
-### Preview & API Tester (editor toolbar eye button)
-- **Live Browser tab**: full embedded browser with browser-chrome URL bar, reload, new-tab buttons, quick presets (This App, /api/, localhost:3000/8080/5173). URL persisted to localStorage as `codehub_preview_url`. Uses `<iframe>` with broad sandbox.
-- **API Tester tab**: method selector, path, headers (JSON), body, response with status + timing
-- **External URL tab**: open any URL in a new tab
-- Dialog is `w-[calc(100vw-1rem)] h-[92dvh]` — almost full-screen on mobile and desktop
-
 ### GitHub Integration (`/api/github/*`)
 - Uses `GITHUB_PERSONAL_ACCESS_TOKEN` secret
 - Reads from GitHub API — no OAuth flow needed
 - Imports repo files into the virtual filesystem (PostgreSQL)
 - Skips binary/lock files, max 60 files per import, max 500KB per file
 
-### VPS Advanced Monitor (`VpsMonitor.tsx`)
-- **Terminal | Monitor** tab switcher in the TerminalPanel toolbar (both tabs always available)
-- **Monitor tab**: auto-polls `vps_advanced_stats` every 30s when SSH connected; refreshable manually
-- **CPU / RAM / Disk gauges**: animated circular gauges with color coding (green/yellow/red thresholds)
-- **PM2 Processes table**: tap any row to expand inline action buttons (Restart / Stop or Start / Logs / Flush logs / Delete)
-- **Docker Containers table**: tap any row to expand (Start/Stop / Restart / Logs / Remove)
-- **Recent Errors list**: journalctl error entries; tap to get systemctl actions (Restart/Status/View logs)
-- **Action result toast**: slides up from bottom, shows success/failure + truncated output; auto-dismisses after 8s
-- **WS protocol**: `vps_advanced_stats` → `{ cpu, ramUsed, ramTotal, diskUsed, diskTotal, diskPercent, pm2[], docker[], crashes[] }`; `vps_exec_action` `{action, target}` → `vps_action_result` `{success, output}`
-- **17 supported actions**: pm2_{restart,stop,start,delete,logs,flush}, docker_{start,stop,restart,remove,logs}, systemctl_{restart,stop,status,start}, journalctl_view, df_h, free_m, uptime
+### Landing Page
+- Route `/` — shown to signed-out users
+- Features grid, pricing (Free $0 / Pro $9/mo), nav with "Log in" + "Sign up free" CTAs
+- Signed-in users auto-redirect to `/workspace`
 
-### SSH Terminal (`/api/terminal` WebSocket)
-- WebSocket server at `/api/terminal`
-- Local bash shell spawned with `script -q -e -c "bash --login" /dev/null` for proper PTY
-- SSH to VPS via password or private key (ssh2 package); `tryKeyboard: true`, `hostVerifier: () => true`, `readyTimeout: 25000`
-- **VPS file browser**: single-pass `find / ... -maxdepth 8 -printf '%p\t%y\n'` pruning `/proc /sys /dev /run /snap /boot`; results as `{ type: "vps_files", files: VpsFile[] }` via WebSocket
-  - Appears in sidebar under **VPS tab** with searchable tree view
-  - Click any file → `vps_read_file` → backend `cat`s → `vps_file_content` response
-  - File opens in Monaco with server icon; AI gets content as context automatically
-  - Save (Ctrl+S) sends `vps_write_file` → backend writes via heredoc SSH exec
-- `killedForSsh = true` before SSH handoff prevents WS close being treated as session end
-
-### File System
-- Virtual filesystem stored in PostgreSQL `files` table
-- Files have `path`, `name`, `type` (file/directory), `content`, timestamps
-- Seeded starter files: `main.ts`, `styles.css`, `README.md`, `utils.ts`
+### Billing Page (`/billing`)
+- Shows current plan, Free vs Pro feature comparison
+- Pro plan card with Stripe "coming soon" notice
+- Link to Stripe Dashboard for integration
 
 ## External API
 
@@ -106,28 +153,11 @@ Base URL: `http://145.223.69.146:3016`
 | Image Gen | `POST /images/generations`|
 | Video Gen | `POST /videos/generations`|
 
-### Chat (`/chat/completions`)
-- Body: `{ model, messages, mode? }` — `mode` is one of `thinking`, `code`, `search`
-- Response: `{ provider, model, reply, reasoning }` — custom format (NOT OpenAI choices)
-- 43 models: groq (18), qwen (20+), cerebras (2+)
-- All models return empty `reply` or error strings when unavailable — server detects and wraps as `[MODEL_ERROR]`
-
-### Image Generation (`/images/generations`)
-- Body: `{ prompt, model="qwen-image", n=1, size? }`
-- Response: `{ created, data: [{ url, revised_prompt }] }` — CDN URL to generated image
-
-### Video Generation (`/videos/generations`)
-- Body: `{ prompt, model="qwen-video" }`
-- Response TBD; may be slow / timeout
-
-### AI Modes
-- `thinking` — deep reasoning (returns `reasoning` field)
-- `code` — coding-focused
-- `search` — web search augmented
-
 ## Database Schema
 
-Located in `lib/db/src/schema.ts`:
+Located in `lib/db/src/schema/`:
+- `users` — Clerk user ID, email, name, plan (free/pro), stripe fields
+- `vps_connections` — per-user SSH connections with deploy config
 - `files` — virtual file system
 - `chat_sessions` — AI chat conversation metadata
 - `chat_messages` — individual messages per session
@@ -135,14 +165,20 @@ Located in `lib/db/src/schema.ts`:
 
 ## Environment Variables / Secrets
 - `DATABASE_URL` — PostgreSQL connection string (auto-provided)
-- `GITHUB_PERSONAL_ACCESS_TOKEN` — GitHub PAT for @Vicecap's account
+- `GITHUB_PERSONAL_ACCESS_TOKEN` — GitHub PAT
 - `SESSION_SECRET` — Express session secret
+- `ADMIN_SECRET` — 48-char hex secret for admin dashboard (set as shared env var)
+- `VITE_CLERK_PUBLISHABLE_KEY` — Clerk publishable key (auto-set by Clerk integration)
 - `PORT` — auto-assigned by Replit per artifact
 
 ## Routing
 
 Replit uses path-based routing (`router = "application"`):
-- `/` → codehub frontend (Vite dev server)
+- `/` → codehub frontend (landing or workspace)
+- `/workspace` → protected workspace (requires Clerk auth)
+- `/sign-in`, `/sign-up` → Clerk auth pages
+- `/billing` → billing/upgrade page
+- `/admin?key=ADMIN_SECRET` → admin user management dashboard
 - `/api/*` → api-server (Express on port 8080)
 
 WebSocket connections: `wss://<domain>/api/terminal` — routes to api-server via Replit proxy.
@@ -150,10 +186,10 @@ WebSocket connections: `wss://<domain>/api/terminal` — routes to api-server vi
 ## Mobile Layout
 
 Mobile uses a bottom navigation bar with 6 tabs:
-1. **Files** — file explorer + GitHub tab
+1. **Files** — file explorer (local) + GitHub tab + VPS file browser (VPS tab, auto-switches on SSH connect)
 2. **Editor** — full-screen Monaco editor
 3. **AI** — full-screen AI chat panel
-4. **Terminal** — full-screen xterm.js terminal with SSH
+4. **Terminal** — full-screen xterm.js with Terminal | Monitor | ⚡ Auto sub-tabs
 5. **DB** — database explorer
 6. **Deploy** — deployment panel
 
@@ -167,11 +203,12 @@ Desktop uses a split layout: sidebar (left) + editor (center) + collapsible bott
 - Sidebar uses `absolute inset-0` on mobile (fills `relative` parent without CSS % height issues); `md:static md:w-64` on desktop
 - All `<input>` and `<textarea>` elements have `style={{ fontSize: "16px" }}` to prevent iOS auto-zoom
 - Shadcn `DialogContent` / `AlertDialogContent` base classes changed from `max-w-lg` → `sm:max-w-lg` so mobile dialogs use full-width classes without fighting the base
-- File creation dialog: `w-[calc(100vw-2rem)] sm:max-w-sm`
 
 ## State Management (Zustand)
 
 `artifacts/codehub/src/store/workspace.ts` manages:
+- `userPlan` — current user's plan ('free'|'pro'), set by UserSyncer after API call
+- `userVpsCount` — how many VPS connections the user has, set by UserSyncer + on SSH connect
 - Open files and active file tab
 - Bottom panel tab and open/close state
 - Selected AI model
@@ -180,10 +217,13 @@ Desktop uses a split layout: sidebar (left) + editor (center) + collapsible bott
 - AI file context (content passed to AI)
 - Inline AI popup state
 - Sidebar tab (explorer/github/vps)
-- VPS connection state and file tree
+- VPS connection state, file tree, and file contents
 
 ## Important Implementation Notes
 
+- `UserSyncer` runs once per page load (guarded by `synced.current`), calls `/api/users/sync` to get real plan, and fetches `/api/vps/connections` for VPS count — both stored in Zustand
+- `onConflictDoUpdate` in `/api/users/sync` only updates `email`, `name`, `updatedAt` — never overwrites `plan`
+- Admin key checked via `req.query.key` or `x-admin-key` header — no Clerk dependency
 - The external chat API returns **plain text** (`text/plain`), not JSON
 - `db` from `@workspace/db` is the Drizzle instance — not `pool`
 - GitHub import backend saves to DB directly; frontend invalidates cache
@@ -191,4 +231,3 @@ Desktop uses a split layout: sidebar (left) + editor (center) + collapsible bott
 - ssh2 optional native crypto binding may fail — pure JS fallback works fine
 - Chat sessions returned in DESC order (most recent first)
 - Persist key: `'codehub-workspace'` in localStorage; `partialize` excludes VPS functions/state
-- `livePreviewUrl` persisted to localStorage as `codehub_preview_url`

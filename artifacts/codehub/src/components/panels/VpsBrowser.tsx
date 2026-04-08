@@ -1,4 +1,5 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useCallback } from "react";
+import { cn } from "@/lib/utils";
 import { useWorkspaceStore, VpsFile } from "@/store/workspace";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
@@ -149,14 +150,14 @@ export function VpsBrowser() {
     requestVpsFile(path);
   };
 
+  const [refreshing, setRefreshing] = useState(false);
+
   const handleRefresh = () => {
-    // Desktop: open terminal in bottom panel. Mobile: switch to terminal tab.
-    const isMobile = window.innerWidth < 768;
-    if (isMobile) {
-      setActiveTab("terminal");
-    } else {
-      setBottomPanelTab("terminal");
-      setBottomPanelOpen(true);
+    const { vpsSendMessage } = useWorkspaceStore.getState();
+    if (vpsSendMessage) {
+      setRefreshing(true);
+      vpsSendMessage({ type: "vps_list_files", path: "/" });
+      setTimeout(() => setRefreshing(false), 2000);
     }
   };
 
@@ -197,8 +198,8 @@ export function VpsBrowser() {
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card/50">
         <Server className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
         <span className="text-xs font-medium text-emerald-400 truncate flex-1 font-mono">{vpsHost}</span>
-        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={handleRefresh} title="Refresh in Terminal">
-          <RefreshCw className="w-3 h-3" />
+        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={handleRefresh} title="Refresh VPS file tree">
+          <RefreshCw className={cn("w-3 h-3 transition-all", refreshing && "animate-spin text-primary")} />
         </Button>
       </div>
 

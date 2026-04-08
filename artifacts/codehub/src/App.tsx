@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
 import { ClerkProvider, SignIn, SignUp, Show, useClerk, useUser } from "@clerk/react";
+import { useWorkspaceStore } from "@/store/workspace";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -40,7 +41,13 @@ export const useTheme = () => React.useContext(ThemeContext);
 function SignInPage() {
   return (
     <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4">
-      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+      <SignIn
+        routing="path"
+        path={`${basePath}/sign-in`}
+        signUpUrl={`${basePath}/sign-up`}
+        afterSignInUrl={`${basePath}/workspace`}
+        forgotPasswordUrl={`${basePath}/sign-in`}
+      />
     </div>
   );
 }
@@ -48,7 +55,12 @@ function SignInPage() {
 function SignUpPage() {
   return (
     <div className="min-h-screen bg-[#0d1117] flex items-center justify-center p-4">
-      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+      <SignUp
+        routing="path"
+        path={`${basePath}/sign-up`}
+        signInUrl={`${basePath}/sign-in`}
+        afterSignUpUrl={`${basePath}/workspace`}
+      />
     </div>
   );
 }
@@ -96,18 +108,31 @@ function ClerkQueryClientCacheInvalidator() {
 
 function UserSyncer() {
   const { user, isLoaded } = useUser();
+  const { setUserPlan, setUserVpsCount } = useWorkspaceStore();
   const synced = useRef(false);
   useEffect(() => {
-    if (!isLoaded || !user || synced.current) return;
+    if (!isLoaded || !user) return;
+    if (synced.current) return;
     synced.current = true;
     const email = user.primaryEmailAddress?.emailAddress;
     const name = user.fullName ?? undefined;
-    fetch("/api/users/sync", {
+    const base = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
+    fetch(`${base}/api/users/sync`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, name }),
-    }).catch(() => {});
-  }, [isLoaded, user]);
+    })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data?.plan) setUserPlan(data.plan);
+      })
+      .catch(() => {});
+    // Also fetch VPS count
+    fetch(`${base}/api/vps/connections`)
+      .then(r => r.ok ? r.json() : [])
+      .then(list => { if (Array.isArray(list)) setUserVpsCount(list.length); })
+      .catch(() => {});
+  }, [isLoaded, user, setUserPlan, setUserVpsCount]);
   return null;
 }
 

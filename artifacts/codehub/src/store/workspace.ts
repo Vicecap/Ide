@@ -75,6 +75,10 @@ export interface VpsActionResult {
 }
 
 export interface WorkspaceState {
+  userPlan: string;
+  setUserPlan: (plan: string) => void;
+  userVpsCount: number;
+  setUserVpsCount: (n: number) => void;
   activeTab: 'file' | 'editor' | 'chat' | 'terminal' | 'db' | 'deploy';
   setActiveTab: (tab: WorkspaceState['activeTab']) => void;
   openFiles: OpenFile[];
@@ -134,6 +138,10 @@ export interface WorkspaceState {
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set, get) => ({
+      userPlan: 'free',
+      setUserPlan: (plan) => set({ userPlan: plan }),
+      userVpsCount: 0,
+      setUserVpsCount: (n) => set({ userVpsCount: n }),
       activeTab: 'editor',
       setActiveTab: (tab) => set({ activeTab: tab }),
       openFiles: [],

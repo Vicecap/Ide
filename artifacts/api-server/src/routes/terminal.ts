@@ -267,6 +267,11 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
   shellProc = spawnLocalShell(ws, () => killedForSsh);
       }
 
+      // ── VPS: (re)list files ───────────────────────────────────────────────
+      if (msg.type === "vps_list_files" && sshClient) {
+        listVpsFiles(sshClient, ws).catch(() => {});
+      }
+
       // ── VPS: read a file ──────────────────────────────────────────────────
       if (msg.type === MSG.VPS_READ_FILE && sshClient) {
         const filePath = msg.path;
