@@ -3,7 +3,8 @@ import Editor from "@monaco-editor/react";
 import { useWorkspaceStore } from "@/store/workspace";
 import { useGetFileContent, useSaveFileContent, getGetFileContentQueryKey, getListFilesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe, FilePlus2, RefreshCcw } from "lucide-react";
+import { X, Save, Circle, Sparkles, Copy, CheckCheck, WrapText, Server, Eye, ExternalLink, Play, Loader2, Globe, FilePlus2, RefreshCcw, Check } from "lucide-react";
+import { buildSrcdoc, PREVIEWABLE, langFromPath } from "@/lib/buildSrcdoc";
 import { useTheme } from "@/App";
 import { Button } from "@/components/ui/button";
 import { AiDropdown } from "@/components/AiDropdown";
@@ -270,16 +271,14 @@ export function EditorArea() {
   const [apiLoading, setApiLoading] = useState(false);
   const [wordPopup, setWordPopup] = useState<WordPopup | null>(null);
 
-  const isHtmlFile = activeFilePath?.endsWith(".html") || activeFilePath?.endsWith(".htm");
+  const fileLang = langFromPath(activeFilePath);
+  const canPreviewFile = PREVIEWABLE.has(fileLang);
+  const [srcdocKey, setSrcdocKey] = useState(0);
+  const [previewCopied, setPreviewCopied] = useState(false);
 
   const handlePreview = () => {
     setShowPreviewDialog(true);
-    // Default tab: project if HTML/CSS/JS file, otherwise api
-    if (isHtmlFile || activeFilePath?.endsWith(".css") || activeFilePath?.endsWith(".js")) {
-      setPreviewDialogTab("project");
-    } else if (activeFilePath?.endsWith(".ts") || activeFilePath?.endsWith(".tsx")) {
-      setPreviewDialogTab("api");
-    }
+    setPreviewDialogTab(canPreviewFile ? "project" : "api");
   };
 
   const handleRunApi = useCallback(async () => {
@@ -584,9 +583,9 @@ export function EditorArea() {
           {/* Tabs */}
           <div className="flex gap-0 border-b border-border px-4 mt-3 shrink-0">
             {([
-              { id: "project", label: "Project Preview", icon: Globe },
+              { id: "project", label: "Preview", icon: Eye },
               { id: "api", label: "API Tester", icon: Play },
-              { id: "url", label: "External URL", icon: ExternalLink },
+              { id: "url", label: "Live Browser", icon: Globe },
             ] as const).map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -604,73 +603,74 @@ export function EditorArea() {
           </div>
 
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            {/* ── Project Preview / Live Browser tab ── */}
+            {/* ── Preview tab (srcdoc — identical to chat code-block preview) ── */}
             {previewDialogTab === "project" && (
               <div className="flex flex-col h-full">
-                {/* Browser bar */}
-                <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card/50 shrink-0">
-                  <div className="flex gap-1 shrink-0">
-                    <span className="w-3 h-3 rounded-full bg-red-500/70" />
-                    <span className="w-3 h-3 rounded-full bg-amber-500/70" />
-                    <span className="w-3 h-3 rounded-full bg-green-500/70" />
+                {/* Toolbar */}
+                <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-card/50 shrink-0">
+                  <span className="text-xs font-mono text-primary/80 font-medium uppercase tracking-wider">
+                    {fileLang || "file"}
+                  </span>
+                  {canPreviewFile ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-accent transition-colors"
+                        onClick={() => setSrcdocKey(k => k + 1)}
+                        title="Re-render"
+                      >
+                        <RefreshCcw className="w-3.5 h-3.5" />
+                        Refresh
+                      </button>
+                      <button
+                        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-accent transition-colors"
+                        onClick={() => {
+                          navigator.clipboard.writeText(localContent).then(() => {
+                            setPreviewCopied(true);
+                            setTimeout(() => setPreviewCopied(false), 1500);
+                          }).catch(() => {});
+                        }}
+                        title="Copy code"
+                      >
+                        {previewCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        {previewCopied ? "Copied" : "Copy"}
+                      </button>
+                      <button
+                        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-accent transition-colors"
+                        onClick={() => {
+                          const srcdoc = buildSrcdoc(fileLang, localContent);
+                          const blob = new Blob([srcdoc], { type: "text/html" });
+                          const url = URL.createObjectURL(blob);
+                          window.open(url, "_blank");
+                          setTimeout(() => URL.revokeObjectURL(url), 5000);
+                        }}
+                        title="Open in new tab"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Open
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Preview unavailable for this file type</span>
+                  )}
+                </div>
+                {/* Render */}
+                {canPreviewFile ? (
+                  <div className="flex-1 bg-white overflow-hidden">
+                    <iframe
+                      key={srcdocKey}
+                      srcDoc={buildSrcdoc(fileLang, localContent)}
+                      className="w-full h-full border-none"
+                      title="File Preview"
+                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                    />
                   </div>
-                  <input
-                    className="flex-1 h-8 rounded-md bg-background border border-border px-3 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary"
-                    style={{ fontSize: "16px" }}
-                    value={livePreviewUrl}
-                    onChange={e => {
-                      setLivePreviewUrl(e.target.value);
-                      try { localStorage.setItem("codehub_preview_url", e.target.value); } catch { /* ignore */ }
-                    }}
-                    onKeyDown={e => { if (e.key === "Enter") setIframeReloadKey(k => k + 1); }}
-                    placeholder="https://your-app.com or http://your-vps-ip:3000"
-                  />
-                  <button
-                    className="shrink-0 p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-                    onClick={() => setIframeReloadKey(k => k + 1)}
-                    title="Reload"
-                  >
-                    <RefreshCcw className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    className="shrink-0 p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-                    onClick={() => window.open(livePreviewUrl, "_blank")}
-                    title="Open in new tab"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {/* Quick presets */}
-                <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border bg-card/30 shrink-0 overflow-x-auto">
-                  <span className="text-[10px] text-muted-foreground shrink-0">Quick:</span>
-                  {[
-                    { label: "This App", url: window.location.origin + "/" },
-                    { label: "/api/", url: window.location.origin + "/api/" },
-                    { label: "localhost:3000", url: "http://localhost:3000/" },
-                    { label: "localhost:8080", url: "http://localhost:8080/" },
-                    { label: "localhost:5173", url: "http://localhost:5173/" },
-                  ].map(({ label, url }) => (
-                    <button
-                      key={url}
-                      className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
-                      onClick={() => {
-                        setLivePreviewUrl(url);
-                        try { localStorage.setItem("codehub_preview_url", url); } catch { /* ignore */ }
-                        setIframeReloadKey(k => k + 1);
-                      }}
-                    >{label}</button>
-                  ))}
-                </div>
-                {/* Iframe */}
-                <div className="flex-1 bg-white overflow-hidden">
-                  <iframe
-                    key={iframeReloadKey}
-                    src={livePreviewUrl}
-                    className="w-full h-full border-none"
-                    title="Live Preview"
-                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
-                  />
-                </div>
+                ) : (
+                  <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground p-8 text-center">
+                    <Eye className="w-10 h-10 opacity-30" />
+                    <p className="text-sm">Preview is available for HTML, CSS, JS, TS, JSX, TSX and SVG files.</p>
+                    <p className="text-xs opacity-60">Open a supported file in the editor, then click Preview.</p>
+                  </div>
+                )}
               </div>
             )}
 
@@ -747,31 +747,73 @@ export function EditorArea() {
               </div>
             )}
 
-            {/* ── External URL tab ── */}
+            {/* ── Live Browser tab ── */}
             {previewDialogTab === "url" && (
-              <div className="flex flex-col gap-3 overflow-y-auto flex-1 p-4">
-                <p className="text-xs text-muted-foreground">Open any running app or external URL in a new tab.</p>
-                <Input
-                  placeholder="https://your-app.com or http://localhost:3000"
-                  value={previewUrl}
-                  onChange={e => setPreviewUrl(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter" && previewUrl.trim()) {
-                      window.open(previewUrl.trim(), "_blank");
-                      setShowPreviewDialog(false);
-                    }
-                  }}
-                  className="text-sm font-mono"
-                />
-                <Button
-                  size="sm"
-                  className="gap-1.5 self-end"
-                  disabled={!previewUrl.trim()}
-                  onClick={() => { window.open(previewUrl.trim(), "_blank"); setShowPreviewDialog(false); }}
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  Open
-                </Button>
+              <div className="flex flex-col h-full">
+                {/* Browser bar */}
+                <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card/50 shrink-0">
+                  <div className="flex gap-1 shrink-0">
+                    <span className="w-3 h-3 rounded-full bg-red-500/70" />
+                    <span className="w-3 h-3 rounded-full bg-amber-500/70" />
+                    <span className="w-3 h-3 rounded-full bg-green-500/70" />
+                  </div>
+                  <input
+                    className="flex-1 h-8 rounded-md bg-background border border-border px-3 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                    style={{ fontSize: "16px" }}
+                    value={livePreviewUrl}
+                    onChange={e => {
+                      setLivePreviewUrl(e.target.value);
+                      try { localStorage.setItem("codehub_preview_url", e.target.value); } catch { /* ignore */ }
+                    }}
+                    onKeyDown={e => { if (e.key === "Enter") setIframeReloadKey(k => k + 1); }}
+                    placeholder="https://your-app.com or http://your-vps-ip:3000"
+                  />
+                  <button
+                    className="shrink-0 p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => setIframeReloadKey(k => k + 1)}
+                    title="Reload"
+                  >
+                    <RefreshCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    className="shrink-0 p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => window.open(livePreviewUrl, "_blank")}
+                    title="Open in new tab"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {/* Quick presets */}
+                <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border bg-card/30 shrink-0 overflow-x-auto">
+                  <span className="text-[10px] text-muted-foreground shrink-0">Quick:</span>
+                  {[
+                    { label: "This App", url: window.location.origin + "/" },
+                    { label: "/api/", url: window.location.origin + "/api/" },
+                    { label: "localhost:3000", url: "http://localhost:3000/" },
+                    { label: "localhost:8080", url: "http://localhost:8080/" },
+                    { label: "localhost:5173", url: "http://localhost:5173/" },
+                  ].map(({ label, url }) => (
+                    <button
+                      key={url}
+                      className="shrink-0 text-[10px] px-2 py-0.5 rounded border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                      onClick={() => {
+                        setLivePreviewUrl(url);
+                        try { localStorage.setItem("codehub_preview_url", url); } catch { /* ignore */ }
+                        setIframeReloadKey(k => k + 1);
+                      }}
+                    >{label}</button>
+                  ))}
+                </div>
+                {/* Iframe */}
+                <div className="flex-1 bg-white overflow-hidden">
+                  <iframe
+                    key={iframeReloadKey}
+                    src={livePreviewUrl}
+                    className="w-full h-full border-none"
+                    title="Live Browser"
+                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
+                  />
+                </div>
               </div>
             )}
           </div>

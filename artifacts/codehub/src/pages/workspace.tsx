@@ -2,7 +2,6 @@ import React, { useEffect, useCallback, Suspense, lazy } from "react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { EditorArea } from "@/components/editor/EditorArea";
-import { BottomPanel } from "@/components/panels/BottomPanel";
 
 const ChatPanel = lazy(() => import("@/components/panels/ChatPanel").then(m => ({ default: m.ChatPanel })));
 const DatabasePanel = lazy(() => import("@/components/panels/DatabasePanel").then(m => ({ default: m.DatabasePanel })));
@@ -61,17 +60,8 @@ export default function Workspace() {
     <div className="flex flex-col h-screen h-[100dvh] overflow-hidden bg-background text-foreground">
       <TopBar />
 
-      {/* ─── Desktop layout ─── */}
-      <div className="hidden md:flex flex-1 overflow-hidden min-h-0">
-        <Sidebar />
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <EditorArea />
-          <BottomPanel />
-        </div>
-      </div>
-
-      {/* ─── Mobile layout ─── */}
-      <div className="md:hidden flex-1 flex flex-col min-h-0 overflow-hidden">
+      {/* ─── Mobile-only layout ─── */}
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {/* Mobile panels - each fills the available space */}
         <div className="flex-1 min-h-0 overflow-hidden relative">
           {/* File / Sidebar — unmount when hidden (no persistent state needed) */}
