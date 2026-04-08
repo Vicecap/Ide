@@ -44,7 +44,7 @@ function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) 
       <div className="relative group">
         <div
           className={`flex items-center gap-1.5 py-1 px-2 cursor-pointer hover:bg-accent/50 select-none text-sm transition-colors ${activeFilePath === item.path ? "bg-accent/30 text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
-          style={{ paddingLeft: `${depth * 12 + 8}px` }}
+        style={{ paddingLeft: `${Math.min(depth * 12 + 8, 48)}px` }}
           onClick={() => {
             if (isDir) setExpanded(!expanded);
             else {
@@ -133,8 +133,8 @@ export function Sidebar() {
 
   const filteredFiles = files?.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
 
-  return (
-    <div className="absolute inset-0 md:static md:w-64 md:border-r border-border bg-sidebar flex flex-col overflow-hidden">
+return (
+  <div className="fixed inset-y-0 left-0 w-[85%] max-w-xs md:static md:w-64 md:border-r border-border bg-sidebar flex flex-col overflow-hidden z-40">
       {/* Tab selector — no Tooltip on touch devices (causes sticky tooltips on mobile) */}
       <div className="flex border-b border-border">
         <button
