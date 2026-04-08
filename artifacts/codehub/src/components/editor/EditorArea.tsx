@@ -555,7 +555,7 @@ export function EditorArea() {
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="text-xs">
-                {isHtmlFile ? "Preview HTML" : "Open preview URL"}
+                {canPreviewFile ? "Preview file" : "Open preview URL"}
               </TooltipContent>
             </Tooltip>
 

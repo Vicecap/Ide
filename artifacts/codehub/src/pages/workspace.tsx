@@ -26,14 +26,13 @@ import {
 } from "lucide-react";
 
 export default function Workspace() {
-  const { activeTab, setActiveTab, setGithubConnected, setBottomPanelTab } = useWorkspaceStore();
+  const { activeTab, setActiveTab, setGithubConnected } = useWorkspaceStore();
 
   // Push a history entry on every tab change so Android "Back" returns to previous tab
-  const navigateTab = useCallback((tab: string, panelTab?: string) => {
-    window.history.pushState({ tab, panelTab }, "", window.location.pathname);
-    setActiveTab(tab);
-    if (panelTab) setBottomPanelTab(panelTab);
-  }, [setActiveTab, setBottomPanelTab]);
+  const navigateTab = useCallback((tab: string) => {
+    window.history.pushState({ tab }, "", window.location.pathname);
+    setActiveTab(tab as Parameters<typeof setActiveTab>[0]);
+  }, [setActiveTab]);
 
   useEffect(() => {
     // Seed the initial history entry so the very first back goes to the current tab
@@ -112,10 +111,10 @@ export default function Workspace() {
         >
           <MobileNavBtn icon={FolderTree} label="Files" isActive={activeTab === "file"} onClick={() => navigateTab("file")} />
           <MobileNavBtn icon={Code2} label="Editor" isActive={activeTab === "editor"} onClick={() => navigateTab("editor")} />
-          <MobileNavBtn icon={MessageSquare} label="AI" isActive={activeTab === "chat"} onClick={() => navigateTab("chat", "chat")} />
-          <MobileNavBtn icon={Terminal} label="Terminal" isActive={activeTab === "terminal"} onClick={() => navigateTab("terminal", "terminal")} />
-          <MobileNavBtn icon={Database} label="DB" isActive={activeTab === "db"} onClick={() => navigateTab("db", "db")} />
-          <MobileNavBtn icon={Play} label="Deploy" isActive={activeTab === "deploy"} onClick={() => navigateTab("deploy", "deploy")} />
+          <MobileNavBtn icon={MessageSquare} label="AI" isActive={activeTab === "chat"} onClick={() => navigateTab("chat")} />
+          <MobileNavBtn icon={Terminal} label="Terminal" isActive={activeTab === "terminal"} onClick={() => navigateTab("terminal")} />
+          <MobileNavBtn icon={Database} label="DB" isActive={activeTab === "db"} onClick={() => navigateTab("db")} />
+          <MobileNavBtn icon={Play} label="Deploy" isActive={activeTab === "deploy"} onClick={() => navigateTab("deploy")} />
         </div>
       </div>
     </div>
