@@ -44,6 +44,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore, VpsProfile } from "@/store/workspace";
 import { VpsMonitor } from "@/components/panels/VpsMonitor";
+import { AiAutoPanel } from "@/components/panels/AiAutoPanel";
 
 const MSG = {
   DATA: "data",
@@ -78,7 +79,7 @@ export function TerminalPanel() {
     selectedModel,
   } = useWorkspaceStore();
 
-  const [termSubTab, setTermSubTab] = useState<"terminal" | "monitor">("terminal");
+  const [termSubTab, setTermSubTab] = useState<"terminal" | "monitor" | "auto">("terminal");
 
   const termRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
@@ -433,22 +434,18 @@ export function TerminalPanel() {
       {/* ── Toolbar ── */}
       <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#161b22] shrink-0 overflow-x-auto hide-scrollbar">
         <TerminalIcon className="w-3.5 h-3.5 text-[#7c3aed] shrink-0" />
-        {/* Sub-tab switcher — Terminal / Monitor */}
+        {/* Sub-tab switcher — Terminal / Monitor / Auto */}
         <div className="flex items-center bg-white/5 border border-white/10 rounded-md shrink-0">
-          <button
-            onClick={() => setTermSubTab("terminal")}
-            className={cn(
-              "px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors",
-              termSubTab === "terminal" ? "bg-[#7c3aed] text-white" : "text-white/50 hover:text-white/80"
-            )}
-          >Terminal</button>
-          <button
-            onClick={() => setTermSubTab("monitor")}
-            className={cn(
-              "px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors",
-              termSubTab === "monitor" ? "bg-[#7c3aed] text-white" : "text-white/50 hover:text-white/80"
-            )}
-          >Monitor</button>
+          {(["terminal", "monitor", "auto"] as const).map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setTermSubTab(tab)}
+              className={cn(
+                "px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors capitalize",
+                termSubTab === tab ? "bg-[#7c3aed] text-white" : "text-white/50 hover:text-white/80"
+              )}
+            >{tab === "auto" ? "⚡ Auto" : tab.charAt(0).toUpperCase() + tab.slice(1)}</button>
+          ))}
         </div>
         <span className="mr-auto" />
 
@@ -611,9 +608,14 @@ export function TerminalPanel() {
         <VpsMonitor sendMsg={sendMsg} />
       )}
 
+      {/* ── AI Auto Panel ── */}
+      {termSubTab === "auto" && (
+        <AiAutoPanel sendMsg={sendMsg} />
+      )}
+
       {/* ── xterm ── */}
       <div
-        className={cn("flex-1 min-h-0 p-1 overflow-hidden", termSubTab === "monitor" && "hidden")}
+        className={cn("flex-1 min-h-0 p-1 overflow-hidden", (termSubTab === "monitor" || termSubTab === "auto") && "hidden")}
         ref={termRef}
         onClick={focusTerminal}
         onTouchStart={() => {
@@ -656,7 +658,7 @@ export function TerminalPanel() {
       )}
 
       {/* ── Mobile keyboard bar ── */}
-      <div className={cn("shrink-0 border-t border-white/10 bg-[#161b22]", termSubTab === "monitor" && "hidden")}>
+      <div className={cn("shrink-0 border-t border-white/10 bg-[#161b22]", (termSubTab === "monitor" || termSubTab === "auto") && "hidden")}>
         <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto hide-scrollbar">
           {sshLabel ? (
             <button

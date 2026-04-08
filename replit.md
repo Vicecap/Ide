@@ -1,6 +1,6 @@
 # CodeHub — AI Coding Studio
 
-A VS Code-style advanced coding hub with AI chat, Monaco editor, file manager, database explorer, SSH terminal, deploy panel, and live embedded browser. Fully optimized for both desktop and mobile.
+A VS Code-style advanced coding hub with AI chat (43 models), Monaco editor, file manager, GitHub import, database explorer, SSH terminal, VPS monitor, AI automation, one-click deploy, and user auth. Mobile-only layout.
 
 ## Architecture
 

@@ -405,6 +405,7 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
           df_h:              ()  => "df -h 2>&1",
           free_m:            ()  => "free -m 2>&1",
           uptime:            ()  => "uptime 2>&1",
+          exec:              (t) => `${t} 2>&1`,
         };
         const cmdFn = ACTIONS[action];
         if (!cmdFn) { send(ws, { type: MSG.VPS_ACTION_RESULT, action, target, success: false, output: `Unknown action: ${action}` }); return; }
