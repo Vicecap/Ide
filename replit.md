@@ -68,6 +68,17 @@ scripts/            → Post-merge setup scripts
 - Imports repo files into the virtual filesystem (PostgreSQL)
 - Skips binary/lock files, max 60 files per import, max 500KB per file
 
+### VPS Advanced Monitor (`VpsMonitor.tsx`)
+- **Terminal | Monitor** tab switcher in the TerminalPanel toolbar (both tabs always available)
+- **Monitor tab**: auto-polls `vps_advanced_stats` every 30s when SSH connected; refreshable manually
+- **CPU / RAM / Disk gauges**: animated circular gauges with color coding (green/yellow/red thresholds)
+- **PM2 Processes table**: tap any row to expand inline action buttons (Restart / Stop or Start / Logs / Flush logs / Delete)
+- **Docker Containers table**: tap any row to expand (Start/Stop / Restart / Logs / Remove)
+- **Recent Errors list**: journalctl error entries; tap to get systemctl actions (Restart/Status/View logs)
+- **Action result toast**: slides up from bottom, shows success/failure + truncated output; auto-dismisses after 8s
+- **WS protocol**: `vps_advanced_stats` → `{ cpu, ramUsed, ramTotal, diskUsed, diskTotal, diskPercent, pm2[], docker[], crashes[] }`; `vps_exec_action` `{action, target}` → `vps_action_result` `{success, output}`
+- **17 supported actions**: pm2_{restart,stop,start,delete,logs,flush}, docker_{start,stop,restart,remove,logs}, systemctl_{restart,stop,status,start}, journalctl_view, df_h, free_m, uptime
+
 ### SSH Terminal (`/api/terminal` WebSocket)
 - WebSocket server at `/api/terminal`
 - Local bash shell spawned with `script -q -e -c "bash --login" /dev/null` for proper PTY

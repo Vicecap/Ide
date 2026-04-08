@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore, VpsProfile } from "@/store/workspace";
+import { VpsMonitor } from "@/components/panels/VpsMonitor";
 
 const MSG = {
   DATA: "data",
@@ -73,8 +74,11 @@ export function TerminalPanel() {
     vpsProfiles, lastVpsConfig,
     saveVpsProfile, deleteVpsProfile, setLastVpsConfig,
     vpsStats, setVpsStats,
+    setVpsAdvancedStats, setVpsActionResult,
     selectedModel,
   } = useWorkspaceStore();
+
+  const [termSubTab, setTermSubTab] = useState<"terminal" | "monitor">("terminal");
 
   const termRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
@@ -253,6 +257,32 @@ export function TerminalPanel() {
         if (msg.type === MSG.VPS_STATS && msg.cpu !== undefined) {
           setVpsStats({ cpu: msg.cpu, ramUsed: msg.ramUsed ?? 0, ramTotal: msg.ramTotal ?? 0 });
         }
+        if (msg.type === "vps_advanced_stats") {
+          const m = msg as Record<string, unknown>;
+          if (!m.error) {
+            setVpsAdvancedStats({
+              cpu: (m.cpu as number) ?? 0,
+              ramUsed: (m.ramUsed as number) ?? 0,
+              ramTotal: (m.ramTotal as number) ?? 0,
+              diskUsed: (m.diskUsed as string) ?? "0",
+              diskTotal: (m.diskTotal as string) ?? "0",
+              diskPercent: (m.diskPercent as number) ?? 0,
+              pm2: (m.pm2 as import("@/store/workspace").Pm2Process[]) ?? [],
+              docker: (m.docker as import("@/store/workspace").DockerContainer[]) ?? [],
+              crashes: (m.crashes as import("@/store/workspace").CrashEntry[]) ?? [],
+              fetchedAt: Date.now(),
+            });
+          }
+        }
+        if (msg.type === "vps_action_result") {
+          const m = msg as Record<string, unknown>;
+          setVpsActionResult({
+            action: (m.action as string) ?? "",
+            target: (m.target as string) ?? "",
+            success: (m.success as boolean) ?? false,
+            output: (m.output as string) ?? "",
+          });
+        }
         if (msg.type === "vps_files" && Array.isArray(msg.files)) {
           setVpsFiles(msg.files as import("@/store/workspace").VpsFile[]);
         }
@@ -277,7 +307,8 @@ export function TerminalPanel() {
 
     ws.onerror = () => setConnected(false);
   }, [setVpsConnected, setVpsFiles, setVpsFileContent, setVpsSendMessage,
-      appendToBuffer, startStats, stopStats, setLastVpsConfig, setVpsStats]);
+      appendToBuffer, startStats, stopStats, setLastVpsConfig, setVpsStats,
+      setVpsAdvancedStats, setVpsActionResult]);
 
   useEffect(() => {
     initTerminal();
@@ -402,7 +433,24 @@ export function TerminalPanel() {
       {/* ── Toolbar ── */}
       <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#161b22] shrink-0 overflow-x-auto hide-scrollbar">
         <TerminalIcon className="w-3.5 h-3.5 text-[#7c3aed] shrink-0" />
-        <span className="text-xs font-medium text-white/70 mr-auto shrink-0">Terminal</span>
+        {/* Sub-tab switcher — Terminal / Monitor */}
+        <div className="flex items-center bg-white/5 border border-white/10 rounded-md shrink-0">
+          <button
+            onClick={() => setTermSubTab("terminal")}
+            className={cn(
+              "px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors",
+              termSubTab === "terminal" ? "bg-[#7c3aed] text-white" : "text-white/50 hover:text-white/80"
+            )}
+          >Terminal</button>
+          <button
+            onClick={() => setTermSubTab("monitor")}
+            className={cn(
+              "px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors",
+              termSubTab === "monitor" ? "bg-[#7c3aed] text-white" : "text-white/50 hover:text-white/80"
+            )}
+          >Monitor</button>
+        </div>
+        <span className="mr-auto" />
 
         {/* Server stats pill */}
         {vpsStats && (
@@ -558,9 +606,14 @@ export function TerminalPanel() {
         </div>
       )}
 
+      {/* ── VPS Monitor ── */}
+      {termSubTab === "monitor" && (
+        <VpsMonitor sendMsg={sendMsg} />
+      )}
+
       {/* ── xterm ── */}
       <div
-        className="flex-1 min-h-0 p-1 overflow-hidden"
+        className={cn("flex-1 min-h-0 p-1 overflow-hidden", termSubTab === "monitor" && "hidden")}
         ref={termRef}
         onClick={focusTerminal}
         onTouchStart={() => {
@@ -603,7 +656,7 @@ export function TerminalPanel() {
       )}
 
       {/* ── Mobile keyboard bar ── */}
-      <div className="shrink-0 border-t border-white/10 bg-[#161b22]">
+      <div className={cn("shrink-0 border-t border-white/10 bg-[#161b22]", termSubTab === "monitor" && "hidden")}>
         <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto hide-scrollbar">
           {sshLabel ? (
             <button

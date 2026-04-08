@@ -15,6 +15,9 @@ const MSG = {
   VPS_WRITE_FILE: "vps_write_file",
   VPS_WRITE_DONE: "vps_write_done",
   VPS_STATS: "vps_stats",
+  VPS_ADVANCED_STATS: "vps_advanced_stats",
+  VPS_EXEC_ACTION: "vps_exec_action",
+  VPS_ACTION_RESULT: "vps_action_result",
 } as const;
 
 interface WsMessage {
@@ -29,6 +32,18 @@ interface WsMessage {
   privateKey?: string;
   path?: string;
   content?: string;
+  action?: string;
+  target?: string;
+}
+
+function formatUptime(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
 }
 
 function send(ws: WebSocket, payload: object) {
@@ -286,6 +301,117 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
           const ramUsed = Math.round((memTotal - memAvailable) / 1024);
           send(ws, { type: MSG.VPS_STATS, cpu, ramUsed, ramTotal });
         }).catch(() => {});
+      }
+
+      // ── VPS: advanced monitor stats ───────────────────────────────────────
+      if (msg.type === MSG.VPS_ADVANCED_STATS && sshClient) {
+        const client = sshClient;
+        Promise.all([
+          // CPU + RAM
+          sshExec(client, "cat /proc/loadavg && grep -E 'MemTotal|MemAvailable' /proc/meminfo", 8_000),
+          // Disk usage for /
+          sshExec(client, "df -BM / 2>/dev/null | awk 'NR==2{print $3,$2,$5}'", 2_000),
+          // PM2 process list
+          sshExec(client, "pm2 jlist 2>/dev/null || echo '[]'", 256_000),
+          // Docker containers
+          sshExec(client, "docker ps -a --format '{\"id\":\"{{.ID}}\",\"name\":\"{{.Names}}\",\"image\":\"{{.Image}}\",\"status\":\"{{.Status}}\",\"ports\":\"{{.Ports}}\"}' 2>/dev/null || echo ''", 64_000),
+          // Recent error logs (journalctl or dmesg fallback)
+          sshExec(client, "journalctl -p err -n 15 --no-pager --output=short 2>/dev/null || dmesg --level=err -T 2>/dev/null | tail -15 || echo ''", 16_000),
+        ]).then(([sysOut, diskOut, pm2Out, dockerOut, crashOut]) => {
+          // ─ CPU & RAM ─
+          const sysLines = sysOut.trim().split("\n");
+          const cpu = Math.min(100, Math.round(parseFloat(sysLines[0]?.split(" ")[0] ?? "0") * 100));
+          let memTotal = 0, memAvail = 0;
+          for (const l of sysLines) {
+            const m = l.match(/^(\w+):\s+(\d+)/);
+            if (m?.[1] === "MemTotal") memTotal = parseInt(m[2]);
+            if (m?.[1] === "MemAvailable") memAvail = parseInt(m[2]);
+          }
+          const ramTotal = Math.round(memTotal / 1024);
+          const ramUsed = Math.round((memTotal - memAvail) / 1024);
+
+          // ─ Disk ─
+          const diskParts = diskOut.trim().split(/\s+/);
+          const diskUsed = (diskParts[0] ?? "?").replace("M", "");
+          const diskTotal = (diskParts[1] ?? "?").replace("M", "");
+          const diskPercent = parseInt((diskParts[2] ?? "0%").replace("%", "")) || 0;
+
+          // ─ PM2 ─
+          interface Pm2Raw { pm_id: number; name: string; pm2_env?: { status?: string; restart_time?: number; pm_uptime?: number }; monit?: { cpu?: number; memory?: number } }
+          let pm2: object[] = [];
+          try {
+            const raw: Pm2Raw[] = JSON.parse(pm2Out.trim() || "[]");
+            pm2 = raw.map((p) => ({
+              id: p.pm_id,
+              name: p.name,
+              status: p.pm2_env?.status ?? "unknown",
+              cpu: p.monit?.cpu ?? 0,
+              mem: Math.round((p.monit?.memory ?? 0) / 1024 / 1024),
+              restarts: p.pm2_env?.restart_time ?? 0,
+              uptime: p.pm2_env?.pm_uptime ? formatUptime(Date.now() - p.pm2_env.pm_uptime) : "-",
+            }));
+          } catch { pm2 = []; }
+
+          // ─ Docker ─
+          const docker: object[] = [];
+          for (const line of dockerOut.trim().split("\n")) {
+            if (!line.trim()) continue;
+            try { docker.push(JSON.parse(line)); } catch { /* skip bad lines */ }
+          }
+
+          // ─ Crashes ─
+          const crashes: object[] = [];
+          for (const line of crashOut.trim().split("\n")) {
+            if (!line.trim() || line.startsWith("--")) continue;
+            // journalctl format: "Apr 08 10:23:45 hostname unit[pid]: message"
+            const m = line.match(/^(\w{3}\s+\d+\s+\S+)\s+\S+\s+(\S+?)(?:\[\d+\])?:\s+(.+)$/);
+            if (m) crashes.push({ time: m[1], unit: m[2], message: m[3].slice(0, 120) });
+            else if (line.length > 10) crashes.push({ time: "", unit: "kernel", message: line.slice(0, 120) });
+          }
+
+          send(ws, {
+            type: MSG.VPS_ADVANCED_STATS,
+            cpu, ramUsed, ramTotal,
+            diskUsed, diskTotal, diskPercent,
+            pm2, docker,
+            crashes: crashes.slice(0, 15),
+          });
+        }).catch(() => {
+          send(ws, { type: MSG.VPS_ADVANCED_STATS, error: "Failed to fetch stats" });
+        });
+      }
+
+      // ── VPS: execute a fix/action command ─────────────────────────────────
+      if (msg.type === MSG.VPS_EXEC_ACTION && sshClient) {
+        const { action, target } = msg as WsMessage & { action?: string; target?: string };
+        if (!action) return;
+        const ACTIONS: Record<string, (t: string) => string> = {
+          pm2_restart:       (t) => `pm2 restart ${t} 2>&1`,
+          pm2_stop:          (t) => `pm2 stop ${t} 2>&1`,
+          pm2_start:         (t) => `pm2 start ${t} 2>&1`,
+          pm2_delete:        (t) => `pm2 delete ${t} 2>&1`,
+          pm2_logs:          (t) => `pm2 logs ${t} --lines 30 --nostream 2>&1`,
+          pm2_flush:         (t) => `pm2 flush ${t} 2>&1`,
+          docker_start:      (t) => `docker start ${t} 2>&1`,
+          docker_stop:       (t) => `docker stop ${t} 2>&1`,
+          docker_restart:    (t) => `docker restart ${t} 2>&1`,
+          docker_remove:     (t) => `docker rm -f ${t} 2>&1`,
+          docker_logs:       (t) => `docker logs --tail 40 ${t} 2>&1`,
+          systemctl_restart: (t) => `systemctl restart ${t} 2>&1`,
+          systemctl_stop:    (t) => `systemctl stop ${t} 2>&1`,
+          systemctl_status:  (t) => `systemctl status ${t} --no-pager 2>&1`,
+          systemctl_start:   (t) => `systemctl start ${t} 2>&1`,
+          journalctl_view:   (t) => `journalctl -u ${t} -n 40 --no-pager 2>&1`,
+          df_h:              ()  => "df -h 2>&1",
+          free_m:            ()  => "free -m 2>&1",
+          uptime:            ()  => "uptime 2>&1",
+        };
+        const cmdFn = ACTIONS[action];
+        if (!cmdFn) { send(ws, { type: MSG.VPS_ACTION_RESULT, action, target, success: false, output: `Unknown action: ${action}` }); return; }
+        const cmd = cmdFn(target ?? "");
+        sshExec(sshClient, cmd, 128_000)
+          .then((output) => send(ws, { type: MSG.VPS_ACTION_RESULT, action, target, success: true, output }))
+          .catch((err) => send(ws, { type: MSG.VPS_ACTION_RESULT, action, target, success: false, output: String(err) }));
       }
 
       // ── VPS: write a file ─────────────────────────────────────────────────

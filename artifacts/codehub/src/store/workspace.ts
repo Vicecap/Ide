@@ -30,6 +30,50 @@ export interface VpsStats {
   ramTotal: number;
 }
 
+export interface Pm2Process {
+  id: number;
+  name: string;
+  status: string;
+  cpu: number;
+  mem: number;
+  restarts: number;
+  uptime: string;
+}
+
+export interface DockerContainer {
+  id: string;
+  name: string;
+  image: string;
+  status: string;
+  ports: string;
+}
+
+export interface CrashEntry {
+  time: string;
+  unit: string;
+  message: string;
+}
+
+export interface VpsAdvancedStats {
+  cpu: number;
+  ramUsed: number;
+  ramTotal: number;
+  diskUsed: string;
+  diskTotal: string;
+  diskPercent: number;
+  pm2: Pm2Process[];
+  docker: DockerContainer[];
+  crashes: CrashEntry[];
+  fetchedAt: number;
+}
+
+export interface VpsActionResult {
+  action: string;
+  target: string;
+  success: boolean;
+  output: string;
+}
+
 export interface WorkspaceState {
   activeTab: 'file' | 'editor' | 'chat' | 'terminal' | 'db' | 'deploy';
   setActiveTab: (tab: WorkspaceState['activeTab']) => void;
@@ -73,6 +117,10 @@ export interface WorkspaceState {
   setVpsFileContent: (path: string, content: string) => void;
   setVpsSendMessage: (fn: ((msg: object) => void) | null) => void;
   setVpsStats: (stats: VpsStats | null) => void;
+  vpsAdvancedStats: VpsAdvancedStats | null;
+  setVpsAdvancedStats: (stats: VpsAdvancedStats | null) => void;
+  vpsActionResult: VpsActionResult | null;
+  setVpsActionResult: (result: VpsActionResult | null) => void;
   requestVpsFile: (path: string) => void;
   saveVpsFile: (path: string, content: string) => void;
   // VPS profiles (persisted)
@@ -143,6 +191,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       })),
       setVpsSendMessage: (fn) => set({ vpsSendMessage: fn }),
       setVpsStats: (stats) => set({ vpsStats: stats }),
+      vpsAdvancedStats: null,
+      setVpsAdvancedStats: (stats) => set({ vpsAdvancedStats: stats }),
+      vpsActionResult: null,
+      setVpsActionResult: (result) => set({ vpsActionResult: result }),
       requestVpsFile: (path) => {
         const { vpsSendMessage } = get();
         vpsSendMessage?.({ type: 'vps_read_file', path });
