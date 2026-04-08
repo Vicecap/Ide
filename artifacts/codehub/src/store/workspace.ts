@@ -14,6 +14,22 @@ export interface VpsFile {
   size?: number;
 }
 
+export interface VpsProfile {
+  id: string;
+  name: string;
+  host: string;
+  port: string;
+  username: string;
+  password: string;
+  privateKey: string;
+}
+
+export interface VpsStats {
+  cpu: number;
+  ramUsed: number;
+  ramTotal: number;
+}
+
 export interface WorkspaceState {
   activeTab: 'file' | 'editor' | 'chat' | 'terminal' | 'db' | 'deploy';
   setActiveTab: (tab: WorkspaceState['activeTab']) => void;
@@ -45,18 +61,26 @@ export interface WorkspaceState {
   showInlineAi: boolean;
   inlineAiSelection: string | null;
   setInlineAi: (show: boolean, selection?: string | null) => void;
-  // VPS state
+  // VPS state (runtime, not persisted)
   vpsConnected: boolean;
   vpsHost: string | null;
   vpsFiles: VpsFile[];
   vpsFileContents: Record<string, string>;
   vpsSendMessage: ((msg: object) => void) | null;
+  vpsStats: VpsStats | null;
   setVpsConnected: (connected: boolean, host?: string | null) => void;
   setVpsFiles: (files: VpsFile[]) => void;
   setVpsFileContent: (path: string, content: string) => void;
   setVpsSendMessage: (fn: ((msg: object) => void) | null) => void;
+  setVpsStats: (stats: VpsStats | null) => void;
   requestVpsFile: (path: string) => void;
   saveVpsFile: (path: string, content: string) => void;
+  // VPS profiles (persisted)
+  vpsProfiles: VpsProfile[];
+  lastVpsConfig: Omit<VpsProfile, 'id' | 'name'> | null;
+  saveVpsProfile: (profile: VpsProfile) => void;
+  deleteVpsProfile: (id: string) => void;
+  setLastVpsConfig: (cfg: Omit<VpsProfile, 'id' | 'name'> | null) => void;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>()(
@@ -105,18 +129,20 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       showInlineAi: false,
       inlineAiSelection: null,
       setInlineAi: (show, selection = null) => set({ showInlineAi: show, inlineAiSelection: selection }),
-      // VPS — not persisted (connections don't survive refresh)
+      // VPS runtime state (not persisted)
       vpsConnected: false,
       vpsHost: null,
       vpsFiles: [],
       vpsFileContents: {},
       vpsSendMessage: null,
+      vpsStats: null,
       setVpsConnected: (connected, host = null) => set({ vpsConnected: connected, vpsHost: host }),
       setVpsFiles: (files) => set({ vpsFiles: files }),
       setVpsFileContent: (path, content) => set((state) => ({
         vpsFileContents: { ...state.vpsFileContents, [path]: content }
       })),
       setVpsSendMessage: (fn) => set({ vpsSendMessage: fn }),
+      setVpsStats: (stats) => set({ vpsStats: stats }),
       requestVpsFile: (path) => {
         const { vpsSendMessage } = get();
         vpsSendMessage?.({ type: 'vps_read_file', path });
@@ -125,13 +151,27 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const { vpsSendMessage } = get();
         vpsSendMessage?.({ type: 'vps_write_file', path, content });
       },
+      // VPS profiles (persisted)
+      vpsProfiles: [],
+      lastVpsConfig: null,
+      saveVpsProfile: (profile) => set((state) => {
+        const exists = state.vpsProfiles.find(p => p.id === profile.id);
+        return {
+          vpsProfiles: exists
+            ? state.vpsProfiles.map(p => p.id === profile.id ? profile : p)
+            : [...state.vpsProfiles, profile],
+        };
+      }),
+      deleteVpsProfile: (id) => set((state) => ({
+        vpsProfiles: state.vpsProfiles.filter(p => p.id !== id),
+      })),
+      setLastVpsConfig: (cfg) => set({ lastVpsConfig: cfg }),
     }),
     {
       name: 'codehub-workspace',
       storage: createJSONStorage(() => localStorage),
-      // Only persist the fields that make sense across sessions
       partialize: (state) => ({
-        openFiles: state.openFiles.map(f => ({ path: f.path, isVps: f.isVps })), // strip isDirty on restore
+        openFiles: state.openFiles.map(f => ({ path: f.path, isVps: f.isVps })),
         activeFilePath: state.activeFilePath,
         activeTab: state.activeTab,
         bottomPanelTab: state.bottomPanelTab,
@@ -140,6 +180,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         sidebarTab: state.sidebarTab,
         isSidebarOpen: state.isSidebarOpen,
         isBottomPanelOpen: state.isBottomPanelOpen,
+        vpsProfiles: state.vpsProfiles,
+        lastVpsConfig: state.lastVpsConfig,
       }),
     }
   )

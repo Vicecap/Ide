@@ -30,9 +30,19 @@ import {
   AlertCircle,
   CheckCircle2,
   Clipboard,
+  Bot,
+  Send,
+  Trash2,
+  RotateCcw,
+  Cpu,
+  HardDrive,
+  Save,
+  ChevronDown,
+  Play,
+  Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useWorkspaceStore } from "@/store/workspace";
+import { useWorkspaceStore, VpsProfile } from "@/store/workspace";
 
 const MSG = {
   DATA: "data",
@@ -44,6 +54,7 @@ const MSG = {
   VPS_FILES: "vps_files",
   VPS_FILE_CONTENT: "vps_file_content",
   VPS_WRITE_DONE: "vps_write_done",
+  VPS_STATS: "vps_stats",
 } as const;
 
 function buildWsUrl(): string {
@@ -51,10 +62,18 @@ function buildWsUrl(): string {
   return `${proto}//${window.location.host}/api/terminal`;
 }
 
+function newProfileId() {
+  return `vps_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export function TerminalPanel() {
   const {
     setVpsConnected, setVpsFiles, setVpsFileContent,
     setVpsSendMessage, setSidebarTab, setActiveTab,
+    vpsProfiles, lastVpsConfig,
+    saveVpsProfile, deleteVpsProfile, setLastVpsConfig,
+    vpsStats, setVpsStats,
+    selectedModel,
   } = useWorkspaceStore();
 
   const termRef = useRef<HTMLDivElement>(null);
@@ -62,6 +81,7 @@ export function TerminalPanel() {
   const fitAddonRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [sshLabel, setSshLabel] = useState<string | null>(null);
@@ -71,18 +91,24 @@ export function TerminalPanel() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [connectOk, setConnectOk] = useState(false);
 
-  // Refs for detecting SSH success/error inside ws.onmessage closures (avoid stale state)
+  // AI assistant state
+  const [showAi, setShowAi] = useState(false);
+  const [aiInput, setAiInput] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const connectingVpsRef = useRef(false);
   const pendingLabelRef = useRef("");
   const pendingHostRef = useRef("");
+  const pendingConfigRef = useRef<Omit<VpsProfile, 'id' | 'name'> | null>(null);
 
-  const [form, setForm] = useState({
-    host: "", port: "22", username: "root", password: "", privateKey: "",
-  });
+  const emptyForm = { host: "", port: "22", username: "root", password: "", privateKey: "" };
+  const [form, setForm] = useState(emptyForm);
+  const [profileName, setProfileName] = useState("");
   const [mobileInput, setMobileInput] = useState("");
   const mobileInputRef = useRef<HTMLInputElement>(null);
 
-  // Rolling plain-text output buffer for copy-on-mobile (strips ANSI escapes)
   const outputBufferRef = useRef<string>("");
   const [showCopyModal, setShowCopyModal] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,8 +125,6 @@ export function TerminalPanel() {
     }
   }, []);
 
-  // Always send directly via WebSocket — xterm.input() only echoes locally,
-  // the shell/SSH never sees it. The PTY/SSH stream echoes it back to xterm.
   const sendToTerminal = useCallback((data: string) => {
     sendMsg({ type: MSG.DATA, data });
   }, [sendMsg]);
@@ -115,15 +139,30 @@ export function TerminalPanel() {
     mobileInputRef.current?.focus();
   }, [mobileInput, sendToTerminal]);
 
-  // Focus the xterm helper textarea directly (needed for mobile keyboard)
   const focusTerminal = useCallback(() => {
     const ta = termRef.current?.querySelector(".xterm-helper-textarea") as HTMLTextAreaElement | null;
-    if (ta) {
-      ta.focus({ preventScroll: true });
-    } else {
-      xtermRef.current?.focus();
-    }
+    if (ta) ta.focus({ preventScroll: true });
+    else xtermRef.current?.focus();
   }, []);
+
+  const stopStats = useCallback(() => {
+    if (statsIntervalRef.current) {
+      clearInterval(statsIntervalRef.current);
+      statsIntervalRef.current = null;
+    }
+    setVpsStats(null);
+  }, [setVpsStats]);
+
+  const startStats = useCallback((ws: WebSocket) => {
+    stopStats();
+    const poll = () => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: MSG.VPS_STATS }));
+      }
+    };
+    poll();
+    statsIntervalRef.current = setInterval(poll, 30_000);
+  }, [stopStats]);
 
   const initTerminal = useCallback(() => {
     if (!termRef.current || xtermRef.current) return;
@@ -148,8 +187,6 @@ export function TerminalPanel() {
     fit.fit();
     xtermRef.current = term;
     fitAddonRef.current = fit;
-
-    // Make xterm's hidden textarea usable on mobile by removing its off-screen position
     const helperTa = termRef.current.querySelector(".xterm-helper-textarea") as HTMLTextAreaElement | null;
     if (helperTa) {
       helperTa.setAttribute("autocomplete", "off");
@@ -157,7 +194,6 @@ export function TerminalPanel() {
       helperTa.setAttribute("autocapitalize", "none");
       helperTa.setAttribute("spellcheck", "false");
     }
-
     term.onData((data) => sendMsg({ type: MSG.DATA, data }));
     term.onResize(({ cols, rows }) => sendMsg({ type: MSG.RESIZE, cols, rows }));
   }, [sendMsg]);
@@ -166,8 +202,6 @@ export function TerminalPanel() {
     if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
     const ws = new WebSocket(buildWsUrl());
     wsRef.current = ws;
-
-    // Register send function in store
     setVpsSendMessage((msg) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
     });
@@ -184,43 +218,45 @@ export function TerminalPanel() {
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data) as {
-          type: string; data?: string; files?: unknown[]; path?: string; content?: string;
+          type: string; data?: string; files?: unknown[];
+          path?: string; content?: string;
+          cpu?: number; ramUsed?: number; ramTotal?: number;
         };
 
         if (msg.type === MSG.DATA || msg.type === MSG.STATUS) {
           const chunk = msg.data ?? "";
           xtermRef.current?.write(chunk);
           appendToBuffer(chunk);
-          // Detect SSH connection success (server sends "✓ SSH connected" in STATUS)
           if (connectingVpsRef.current && (msg.data ?? "").includes("SSH connected")) {
             connectingVpsRef.current = false;
             setSshLabel(pendingLabelRef.current);
             setVpsConnected(true, pendingHostRef.current);
+            if (pendingConfigRef.current) setLastVpsConfig(pendingConfigRef.current);
             setConnecting(false);
             setConnectOk(true);
-            // Auto-close dialog after a brief moment so user sees the success tick
+            startStats(ws);
             setTimeout(() => {
               setShowSshDialog(false);
               setConnectOk(false);
             }, 800);
           }
         }
-        if (msg.type === MSG.ERROR) {
+        if (msg.type === "error") {
           const errText = (msg.data ?? "Error").replace(/\x1b\[[0-9;]*m/g, "");
           xtermRef.current?.write(`\x1b[31m${msg.data ?? "Error"}\x1b[0m\r\n`);
-          // Surface error inside the SSH dialog if we were still connecting
           if (connectingVpsRef.current) {
             connectingVpsRef.current = false;
             setConnecting(false);
             setConnectError(errText.trim());
           }
         }
-        // VPS files list received — update sidebar
-        if (msg.type === MSG.VPS_FILES && Array.isArray(msg.files)) {
+        if (msg.type === MSG.VPS_STATS && msg.cpu !== undefined) {
+          setVpsStats({ cpu: msg.cpu, ramUsed: msg.ramUsed ?? 0, ramTotal: msg.ramTotal ?? 0 });
+        }
+        if (msg.type === "vps_files" && Array.isArray(msg.files)) {
           setVpsFiles(msg.files as import("@/store/workspace").VpsFile[]);
         }
-        // VPS file content received
-        if (msg.type === MSG.VPS_FILE_CONTENT && msg.path) {
+        if (msg.type === "vps_file_content" && msg.path) {
           setVpsFileContent(msg.path, msg.content ?? "");
         }
       } catch {
@@ -234,12 +270,14 @@ export function TerminalPanel() {
       setVpsConnected(false, null);
       setVpsFiles([]);
       setVpsSendMessage(null);
+      stopStats();
       xtermRef.current?.write("\r\n\x1b[33mDisconnected. Reconnecting…\x1b[0m\r\n");
       reconnectTimer.current = setTimeout(connect, 3000);
     };
 
     ws.onerror = () => setConnected(false);
-  }, [setVpsConnected, setVpsFiles, setVpsFileContent, setVpsSendMessage, appendToBuffer]);
+  }, [setVpsConnected, setVpsFiles, setVpsFileContent, setVpsSendMessage,
+      appendToBuffer, startStats, stopStats, setLastVpsConfig, setVpsStats]);
 
   useEffect(() => {
     initTerminal();
@@ -249,29 +287,30 @@ export function TerminalPanel() {
     return () => {
       window.removeEventListener("resize", onResize);
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
+      if (statsIntervalRef.current) clearInterval(statsIntervalRef.current);
       wsRef.current?.close();
       xtermRef.current?.dispose();
       xtermRef.current = null;
     };
   }, [initTerminal, connect]);
 
-  const handleSshConnect = () => {
+  const handleSshConnect = (overrideForm?: typeof form) => {
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-    const label = `${form.username}@${form.host}`;
-    // Store pending info in refs (accessible inside ws.onmessage closure)
+    const f = overrideForm ?? form;
+    const label = `${f.username}@${f.host}`;
     connectingVpsRef.current = true;
     pendingLabelRef.current = label;
-    pendingHostRef.current = form.host;
+    pendingHostRef.current = f.host;
+    pendingConfigRef.current = { host: f.host, port: f.port, username: f.username, password: f.password, privateKey: f.privateKey };
     setConnecting(true);
     setConnectError(null);
     setConnectOk(false);
-    // Dialog stays open — closes automatically on success or user can dismiss on error
     wsRef.current.send(JSON.stringify({
       type: MSG.SSH_CONNECT,
-      host: form.host, port: Number(form.port) || 22,
-      username: form.username,
-      password: form.password || undefined,
-      privateKey: form.privateKey || undefined,
+      host: f.host, port: Number(f.port) || 22,
+      username: f.username,
+      password: f.password || undefined,
+      privateKey: f.privateKey || undefined,
     }));
   };
 
@@ -280,6 +319,7 @@ export function TerminalPanel() {
     setSshLabel(null);
     setVpsConnected(false, null);
     setVpsFiles([]);
+    stopStats();
   };
 
   const handleReconnect = () => {
@@ -288,66 +328,237 @@ export function TerminalPanel() {
     setTimeout(connect, 100);
   };
 
+  const handleOneClickReconnect = () => {
+    if (!lastVpsConfig || !connected) return;
+    const f = { ...lastVpsConfig };
+    handleSshConnect(f);
+  };
+
   const handleShowVpsFiles = () => {
     setSidebarTab("vps");
     setActiveTab("file");
   };
 
+  const handleSaveProfile = () => {
+    if (!form.host) return;
+    const name = profileName.trim() || `${form.username}@${form.host}`;
+    saveVpsProfile({
+      id: newProfileId(),
+      name,
+      host: form.host,
+      port: form.port,
+      username: form.username,
+      password: form.password,
+      privateKey: form.privateKey,
+    });
+    setProfileName("");
+  };
+
+  const loadProfile = (p: VpsProfile) => {
+    setForm({ host: p.host, port: p.port, username: p.username, password: p.password, privateKey: p.privateKey });
+  };
+
+  // AI Terminal Assistant
+  const handleAiSubmit = async () => {
+    if (!aiInput.trim() || aiLoading) return;
+    setAiLoading(true);
+    setAiResult(null);
+    setAiError(null);
+    try {
+      const model = selectedModel || "openai/gpt-4o-mini";
+      const sshContext = sshLabel ? `The user is currently connected to a VPS via SSH (${sshLabel}).` : "The user is in a local bash shell.";
+      const res = await fetch("/api/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: "system",
+              content: `You are a Linux terminal assistant. ${sshContext} When the user describes what they want to do, respond with ONLY the exact bash command(s) they should run. No explanation, no markdown fences, no commentary — just the raw command. If multiple commands are needed, separate them with && or put them on separate lines.`,
+            },
+            { role: "user", content: aiInput.trim() },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`API error ${res.status}`);
+      const data = await res.json();
+      const cmd = data.choices?.[0]?.message?.content?.trim() ?? "";
+      if (!cmd) throw new Error("Empty response from AI");
+      setAiResult(cmd);
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : "AI request failed");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const ramPct = vpsStats && vpsStats.ramTotal > 0
+    ? Math.round((vpsStats.ramUsed / vpsStats.ramTotal) * 100)
+    : 0;
+
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#0d1117] relative">
-      {/* Toolbar */}
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/10 bg-[#161b22] shrink-0">
+      {/* ── Toolbar ── */}
+      <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-white/10 bg-[#161b22] shrink-0 overflow-x-auto hide-scrollbar">
         <TerminalIcon className="w-3.5 h-3.5 text-[#7c3aed] shrink-0" />
-        <span className="text-xs font-medium text-white/70 mr-auto">Terminal</span>
+        <span className="text-xs font-medium text-white/70 mr-auto shrink-0">Terminal</span>
+
+        {/* Server stats pill */}
+        {vpsStats && (
+          <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-2 py-0.5 shrink-0">
+            <div className="flex items-center gap-1 text-[10px]">
+              <Cpu className="w-2.5 h-2.5 text-blue-400" />
+              <span className={vpsStats.cpu > 80 ? "text-red-400" : vpsStats.cpu > 50 ? "text-yellow-400" : "text-green-400"}>
+                {vpsStats.cpu}%
+              </span>
+            </div>
+            <div className="flex items-center gap-1 text-[10px]">
+              <HardDrive className="w-2.5 h-2.5 text-purple-400" />
+              <span className={ramPct > 80 ? "text-red-400" : ramPct > 60 ? "text-yellow-400" : "text-green-400"}>
+                {vpsStats.ramUsed}M/{vpsStats.ramTotal}M
+              </span>
+            </div>
+          </div>
+        )}
 
         {sshLabel ? (
           <>
-            <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded px-2 py-0.5">
+            <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/30 rounded px-2 py-0.5 shrink-0">
               <Server className="w-3 h-3 text-emerald-400" />
               <span className="text-xs text-emerald-300 font-mono">{sshLabel}</span>
               <button onClick={handleSshDisconnect} className="ml-0.5 text-white/40 hover:text-white/80">
                 <X className="w-3 h-3" />
               </button>
             </div>
-            <button
-              title="Browse VPS files"
-              onClick={handleShowVpsFiles}
-              className="text-white/50 hover:text-white/90 transition-colors"
-            >
+            <button title="Browse VPS files" onClick={handleShowVpsFiles} className="text-white/50 hover:text-white/90 transition-colors shrink-0">
               <FolderTree className="w-3.5 h-3.5" />
             </button>
           </>
         ) : (
-          <Button
-            size="sm" variant="outline"
-            className="h-6 text-xs gap-1 px-2 border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white"
-            onClick={() => setShowSshDialog(true)} disabled={!connected}
-          >
-            <Plus className="w-3 h-3" /> SSH VPS
-          </Button>
+          <>
+            {/* One-click reconnect */}
+            {lastVpsConfig && connected && (
+              <button
+                title={`Reconnect to ${lastVpsConfig.username}@${lastVpsConfig.host}`}
+                onClick={handleOneClickReconnect}
+                disabled={connecting}
+                className="flex items-center gap-1 px-2 py-0.5 rounded text-xs text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 hover:bg-cyan-500/20 transition-colors shrink-0 disabled:opacity-50"
+              >
+                {connecting ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
+                <span className="font-mono text-[10px]">{lastVpsConfig.username}@{lastVpsConfig.host}</span>
+              </button>
+            )}
+            <Button
+              size="sm" variant="outline"
+              className="h-6 text-xs gap-1 px-2 border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white shrink-0"
+              onClick={() => setShowSshDialog(true)} disabled={!connected}
+            >
+              <Plus className="w-3 h-3" /> SSH
+            </Button>
+          </>
         )}
 
-        <div className={cn("flex items-center gap-1 text-xs", connected ? "text-emerald-400" : "text-red-400")}>
+        <div className={cn("flex items-center gap-1 text-xs shrink-0", connected ? "text-emerald-400" : "text-red-400")}>
           {connected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
         </div>
+
+        {/* AI assistant toggle */}
+        <button
+          onClick={() => setShowAi(v => !v)}
+          className={cn(
+            "text-white/40 hover:text-white/80 transition-colors shrink-0",
+            showAi && "text-purple-400 hover:text-purple-300"
+          )}
+          title="AI terminal assistant"
+        >
+          <Bot className="w-3.5 h-3.5" />
+        </button>
+
         <button
           onClick={() => {
             const sel = xtermRef.current?.getSelection();
-            if (sel) {
-              navigator.clipboard.writeText(sel).catch(() => {});
-            }
+            if (sel) navigator.clipboard.writeText(sel).catch(() => {});
           }}
-          className="text-white/40 hover:text-white/80 transition-colors"
+          className="text-white/40 hover:text-white/80 transition-colors shrink-0"
           title="Copy selected text"
         >
           <Clipboard className="w-3.5 h-3.5" />
         </button>
-        <button onClick={handleReconnect} className="text-white/40 hover:text-white/80 transition-colors" title="Reconnect">
+        <button onClick={handleReconnect} className="text-white/40 hover:text-white/80 transition-colors shrink-0" title="Reconnect WebSocket">
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* xterm container — long-press (500ms) opens copy overlay on mobile */}
+      {/* ── AI Terminal Assistant panel ── */}
+      {showAi && (
+        <div className="border-b border-white/10 bg-[#161b22] shrink-0 p-2 space-y-2">
+          <div className="flex items-center gap-2">
+            <Bot className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span className="text-[11px] text-purple-300 font-medium">AI Terminal Assistant</span>
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              className="flex-1 h-8 rounded bg-white/5 border border-white/10 px-2.5 text-xs text-white placeholder:text-white/30 focus:outline-none focus:border-purple-500/50"
+              placeholder="Describe what you want to do…"
+              value={aiInput}
+              onChange={e => setAiInput(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") handleAiSubmit(); }}
+              style={{ fontSize: "16px" }}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+            />
+            <button
+              onClick={handleAiSubmit}
+              disabled={aiLoading || !aiInput.trim()}
+              className="h-8 px-2.5 rounded bg-purple-600 hover:bg-purple-500 disabled:opacity-40 flex items-center justify-center transition-colors"
+            >
+              {aiLoading ? <Loader2 className="w-3.5 h-3.5 text-white animate-spin" /> : <Send className="w-3.5 h-3.5 text-white" />}
+            </button>
+          </div>
+
+          {aiError && (
+            <div className="flex items-center gap-1.5 text-[11px] text-red-400 bg-red-500/10 border border-red-500/20 rounded px-2 py-1.5">
+              <AlertCircle className="w-3 h-3 shrink-0" />
+              {aiError}
+            </div>
+          )}
+
+          {aiResult && (
+            <div className="bg-[#0d1117] border border-white/10 rounded p-2 space-y-1.5">
+              <pre className="text-xs text-green-300 font-mono whitespace-pre-wrap break-all leading-relaxed">{aiResult}</pre>
+              <div className="flex gap-1.5">
+                <button
+                  className="flex items-center gap-1 px-2.5 py-1 rounded text-[11px] bg-blue-500/10 border border-blue-500/30 text-blue-300 hover:bg-blue-500/20 transition-colors"
+                  onClick={() => { setMobileInput(aiResult); setAiResult(null); setAiInput(""); }}
+                >
+                  <ChevronDown className="w-3 h-3" /> Insert
+                </button>
+                <button
+                  className="flex items-center gap-1 px-2.5 py-1 rounded text-[11px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                  onClick={() => {
+                    sendToTerminal(aiResult + "\r");
+                    setAiResult(null);
+                    setAiInput("");
+                  }}
+                >
+                  <Play className="w-3 h-3" /> Run
+                </button>
+                <button
+                  className="ml-auto flex items-center gap-1 px-2 py-1 rounded text-[11px] text-white/30 hover:text-white/60 transition-colors"
+                  onClick={() => setAiResult(null)}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── xterm ── */}
       <div
         className="flex-1 min-h-0 p-1 overflow-hidden"
         ref={termRef}
@@ -355,7 +566,6 @@ export function TerminalPanel() {
         onTouchStart={() => {
           longPressTimerRef.current = setTimeout(() => {
             setShowCopyModal(true);
-            // Pre-select all text after a brief paint delay
             setTimeout(() => { copyTextareaRef.current?.select(); }, 80);
           }, 500);
         }}
@@ -367,7 +577,7 @@ export function TerminalPanel() {
         }}
       />
 
-      {/* Copy modal — shows recent terminal output as selectable text */}
+      {/* ── Copy modal ── */}
       {showCopyModal && (
         <div className="absolute inset-0 z-50 flex flex-col bg-black/90 p-3 gap-2">
           <div className="flex items-center justify-between shrink-0">
@@ -380,10 +590,7 @@ export function TerminalPanel() {
                 setShowCopyModal(false);
               }}
             >Copy All</button>
-            <button
-              className="text-white/50 hover:text-white text-xs px-2"
-              onClick={() => setShowCopyModal(false)}
-            >✕ Close</button>
+            <button className="text-white/50 hover:text-white text-xs px-2" onClick={() => setShowCopyModal(false)}>✕ Close</button>
           </div>
           <textarea
             ref={copyTextareaRef}
@@ -391,15 +598,13 @@ export function TerminalPanel() {
             readOnly
             value={outputBufferRef.current}
           />
-          <p className="text-[10px] text-white/30 text-center shrink-0">Long-press to select text, use device Copy. Tap "Copy All" to copy everything.</p>
+          <p className="text-[10px] text-white/30 text-center shrink-0">Long-press to select text. Tap "Copy All" to copy everything.</p>
         </div>
       )}
 
-      {/* Mobile keyboard input bar — always visible on touch devices */}
-      <div className="md:hidden shrink-0 border-t border-white/10 bg-[#161b22]">
-        {/* Shortcut keys row + SSH button */}
+      {/* ── Mobile keyboard bar ── */}
+      <div className="shrink-0 border-t border-white/10 bg-[#161b22]">
         <div className="flex items-center gap-1 px-2 py-1 overflow-x-auto hide-scrollbar">
-          {/* SSH connect/disconnect shortcut — always reachable on mobile */}
           {sshLabel ? (
             <button
               className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 active:bg-emerald-500/20 transition-colors"
@@ -441,12 +646,11 @@ export function TerminalPanel() {
           ))}
         </div>
 
-        {/* Text input row */}
         <div className="flex items-center gap-1.5 px-2 pb-2">
           <input
             ref={mobileInputRef}
             type="text"
-            className="flex-1 h-9 rounded-lg bg-white/5 border border-white/10 px-3 text-sm text-white font-mono placeholder:text-white/30 focus:outline-none focus:border-purple-500/50 focus:bg-white/8"
+            className="flex-1 h-9 rounded-lg bg-white/5 border border-white/10 px-3 text-sm text-white font-mono placeholder:text-white/30 focus:outline-none focus:border-purple-500/50"
             placeholder="Type command…"
             value={mobileInput}
             onChange={e => setMobileInput(e.target.value)}
@@ -454,6 +658,7 @@ export function TerminalPanel() {
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
+            style={{ fontSize: "16px" }}
             onKeyDown={e => {
               if (e.key === "Enter") { e.preventDefault(); handleMobileSubmit(); }
             }}
@@ -468,10 +673,9 @@ export function TerminalPanel() {
         </div>
       </div>
 
-      {/* SSH Dialog */}
+      {/* ── SSH Dialog ── */}
       <Dialog open={showSshDialog} onOpenChange={(open) => {
         if (!open) {
-          // If user dismisses while connecting, cancel
           connectingVpsRef.current = false;
           setConnecting(false);
           setConnectError(null);
@@ -479,18 +683,49 @@ export function TerminalPanel() {
         }
         setShowSshDialog(open);
       }}>
-        <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-md max-h-[85dvh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Server className="w-4 h-4 text-primary" />
               Connect to VPS via SSH
             </DialogTitle>
             <DialogDescription>
-              Files will appear in the VPS tab in the sidebar once connected. AI can read any file you open.
+              Files appear in the VPS tab once connected. AI can read any file you open.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
+          {/* Saved profiles */}
+          {vpsProfiles.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Saved Profiles</p>
+              <div className="flex flex-col gap-1.5">
+                {vpsProfiles.map((p) => (
+                  <div key={p.id} className="flex items-center gap-2 bg-muted/50 border border-border rounded-lg px-3 py-2">
+                    <Server className="w-3.5 h-3.5 text-primary shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{p.name}</div>
+                      <div className="text-xs text-muted-foreground font-mono truncate">{p.username}@{p.host}:{p.port}</div>
+                    </div>
+                    <button
+                      className="text-xs px-2.5 py-1 rounded bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20 transition-colors shrink-0"
+                      onClick={() => loadProfile(p)}
+                    >
+                      Load
+                    </button>
+                    <button
+                      className="text-xs px-2 py-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                      onClick={() => deleteVpsProfile(p.id)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <hr className="border-border" />
+            </div>
+          )}
+
+          <div className="space-y-4 py-1">
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2 space-y-1.5">
                 <Label className="text-sm font-medium">Host / IP</Label>
@@ -517,7 +752,7 @@ export function TerminalPanel() {
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Private Key (paste PEM)</Label>
               <textarea
-                className="w-full h-24 rounded-md border border-input bg-background px-3 py-2 font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                className="w-full h-20 rounded-md border border-input bg-background px-3 py-2 font-mono resize-none focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
                 style={{ fontSize: "16px" }}
                 placeholder={"-----BEGIN RSA PRIVATE KEY-----\n..."}
                 value={form.privateKey}
@@ -526,7 +761,27 @@ export function TerminalPanel() {
               />
             </div>
 
-            {/* Connecting status */}
+            {/* Save profile row */}
+            <div className="flex gap-2">
+              <Input
+                placeholder="Profile name (optional)"
+                value={profileName}
+                onChange={e => setProfileName(e.target.value)}
+                className="h-9 text-sm flex-1"
+                style={{ fontSize: "16px" }}
+                disabled={connecting}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5 shrink-0"
+                onClick={handleSaveProfile}
+                disabled={!form.host || connecting}
+              >
+                <Save className="w-3.5 h-3.5" /> Save
+              </Button>
+            </div>
+
             {connecting && !connectError && !connectOk && (
               <div className="flex items-center gap-2 rounded-md bg-primary/10 border border-primary/20 px-3 py-2 text-xs text-primary">
                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -551,15 +806,21 @@ export function TerminalPanel() {
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" className="h-11 text-base" onClick={() => {
-              connectingVpsRef.current = false;
-              setConnecting(false);
-              setConnectError(null);
-              setShowSshDialog(false);
-            }}>Cancel</Button>
-            <Button className="h-11 text-base gap-2" onClick={handleSshConnect} disabled={!form.host || connecting || connectOk}>
-              {connecting ? <Loader2 className="w-4 h-4 animate-spin" /> : connectOk ? <CheckCircle2 className="w-4 h-4" /> : <Server className="w-4 h-4" />}
-              {connecting ? "Connecting…" : connectOk ? "Connected" : connectError ? "Retry" : "Connect"}
+            <Button
+              variant="ghost"
+              className="text-sm"
+              onClick={() => setShowSshDialog(false)}
+              disabled={connecting}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="gap-2 text-sm"
+              onClick={() => handleSshConnect()}
+              disabled={!form.host || connecting}
+            >
+              {connecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+              {connecting ? "Connecting…" : "Connect"}
             </Button>
           </DialogFooter>
         </DialogContent>

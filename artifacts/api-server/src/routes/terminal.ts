@@ -14,6 +14,7 @@ const MSG = {
   VPS_FILE_CONTENT: "vps_file_content",
   VPS_WRITE_FILE: "vps_write_file",
   VPS_WRITE_DONE: "vps_write_done",
+  VPS_STATS: "vps_stats",
 } as const;
 
 interface WsMessage {
@@ -262,6 +263,29 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
           .catch((err) => {
             sendError(ws, `Read error: ${String(err)}`);
           });
+      }
+
+      // ── VPS: server stats ─────────────────────────────────────────────────
+      if (msg.type === MSG.VPS_STATS && sshClient) {
+        sshExec(
+          sshClient,
+          "cat /proc/loadavg && grep -E 'MemTotal|MemAvailable' /proc/meminfo",
+          16_000
+        ).then((out) => {
+          const lines = out.trim().split("\n");
+          const loadLine = lines[0] ?? "";
+          const cpu = Math.min(100, Math.round(parseFloat(loadLine.split(" ")[0] ?? "0") * 100));
+          let memTotal = 0, memAvailable = 0;
+          for (const l of lines) {
+            const m = l.match(/^(\w+):\s+(\d+)/);
+            if (!m) continue;
+            if (m[1] === "MemTotal") memTotal = parseInt(m[2]);
+            if (m[1] === "MemAvailable") memAvailable = parseInt(m[2]);
+          }
+          const ramTotal = Math.round(memTotal / 1024);
+          const ramUsed = Math.round((memTotal - memAvailable) / 1024);
+          send(ws, { type: MSG.VPS_STATS, cpu, ramUsed, ramTotal });
+        }).catch(() => {});
       }
 
       // ── VPS: write a file ─────────────────────────────────────────────────
