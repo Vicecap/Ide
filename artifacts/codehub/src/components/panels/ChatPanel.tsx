@@ -184,7 +184,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
       {/* Preview dialog */}
       <Dialog open={showPreview} onOpenChange={setShowPreview}>
-        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-4xl h-[88dvh] flex flex-col p-0 gap-0">
+        <DialogContent className="w-[calc(100vw-1rem)] h-[88dvh] flex flex-col p-0 gap-0">
           <DialogHeader className="flex flex-row items-center justify-between px-4 py-2.5 border-b border-border shrink-0">
             <DialogTitle className="text-sm font-medium flex items-center gap-2">
               <Eye className="w-4 h-4 text-primary" />
@@ -465,8 +465,8 @@ export function ChatPanel() {
 
   return (
     <div className="flex h-full w-full">
-      {/* Sessions Sidebar */}
-      <div className="w-52 border-r border-border bg-card/50 flex-col hidden sm:flex">
+      {/* Sessions Sidebar — desktop only, hidden on mobile */}
+      <div className="w-52 border-r border-border bg-card/50 flex-col hidden">
         <div className="px-2 py-1.5 border-b border-border flex items-center gap-1">
           <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider flex-1">History</span>
           <Button
@@ -568,7 +568,7 @@ export function ChatPanel() {
       <div className="flex-1 flex flex-col min-w-0 relative">
         {/* Mobile History Overlay — slide in from left on small screens */}
         {showMobileHistory && (
-          <div className="sm:hidden absolute inset-0 z-30 flex flex-col bg-card">
+          <div className="absolute inset-0 z-30 flex flex-col bg-card">
             <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
               <History className="w-4 h-4 text-primary" />
               <span className="text-sm font-semibold flex-1">Chat History</span>
@@ -649,7 +649,7 @@ export function ChatPanel() {
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-card/30 flex-wrap">
           {/* Mobile-only History button */}
           <button
-            className="sm:hidden flex items-center gap-1 h-7 px-2 rounded text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors border border-border/50"
+            className="flex items-center gap-1 h-7 px-2 rounded text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors border border-border/50"
             onClick={() => setShowMobileHistory(true)}
             title="Chat history"
           >

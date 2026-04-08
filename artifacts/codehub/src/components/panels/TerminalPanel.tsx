@@ -683,7 +683,7 @@ export function TerminalPanel() {
         }
         setShowSshDialog(open);
       }}>
-        <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-md max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="w-[calc(100vw-2rem)] max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Server className="w-4 h-4 text-primary" />
@@ -805,7 +805,7 @@ export function TerminalPanel() {
             )}
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2">
             <Button
               variant="ghost"
               className="text-sm"

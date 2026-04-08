@@ -73,7 +73,7 @@ function FileTreeNode({ item, depth = 0 }: { item: FileEntry; depth?: number }) 
           {!isDir && (
             <span
               onClick={handleAskAi}
-              className="md:opacity-0 md:group-hover:opacity-100 ml-auto shrink-0 text-primary hover:text-primary/80 transition-opacity"
+              className="ml-auto shrink-0 text-primary hover:text-primary/80 transition-opacity"
               title="Ask AI about this file"
             >
               <Sparkles className="w-3 h-3" />
@@ -134,7 +134,7 @@ export function Sidebar() {
   const filteredFiles = files?.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
 
 return (
-  <div className="fixed inset-y-0 left-0 w-[85%] max-w-xs md:static md:w-64 md:border-r border-border bg-sidebar flex flex-col overflow-hidden z-40">
+  <div className="fixed inset-y-0 left-0 w-[85%] max-w-xs border-border bg-sidebar flex flex-col overflow-hidden z-40">
       {/* Tab selector — no Tooltip on touch devices (causes sticky tooltips on mobile) */}
       <div className="flex border-b border-border">
         <button
@@ -194,7 +194,7 @@ return (
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-sm">
+                  <DialogContent className="w-[calc(100vw-2rem)]">
                     <DialogHeader>
                       <DialogTitle>Create New {newFileType === "file" ? "File" : "Folder"}</DialogTitle>
                     </DialogHeader>

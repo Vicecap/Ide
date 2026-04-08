@@ -109,13 +109,13 @@ export function TopBar() {
       </div>
 
       {/* Center — model picker */}
-       <div className="flex-1 flex items-center justify-center min-w-0 px-1 sm:px-2">
+       <div className="flex-1 flex items-center justify-center min-w-0 px-1">
         {models && models.length > 0 && (
           <ModelPicker
             models={models}
             value={effectiveModel}
             onChange={setSelectedModel}
-          triggerClassName="h-8 w-full max-w-[140px] sm:max-w-[200px]"
+          triggerClassName="h-8 w-full max-w-[160px]"
           />
         )}
       </div>
@@ -130,7 +130,7 @@ export function TopBar() {
           onClick={() => setActiveTab("deploy")}
         >
           <Play className="w-3.5 h-3.5" />
-<span className="hidden sm:inline">Deploy</span>
+          <span>Deploy</span>
         </Button>
 
         {/* Theme toggle */}

@@ -110,9 +110,9 @@ export function DeployPanel() {
   };
 
   return (
-    <div className="flex h-full w-full flex-col md:flex-row">
-      {/* Left panel — controls */}
-      <div className="w-full md:w-72 border-b md:border-b-0 md:border-r border-border bg-card/30 flex flex-col gap-4 p-4 overflow-y-auto shrink-0">
+    <div className="flex h-full w-full flex-col">
+      {/* Top panel — controls */}
+      <div className="w-full border-b border-border bg-card/30 flex flex-col gap-4 p-4 overflow-y-auto shrink-0">
 
         {/* Status indicator */}
         <div className="flex items-center gap-2">

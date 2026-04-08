@@ -574,7 +574,7 @@ export function EditorArea() {
 
       {/* Preview / API Tester dialog */}
       <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>
-        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-5xl h-[92dvh] flex flex-col p-0 gap-0">
+        <DialogContent className="w-[calc(100vw-1rem)] h-[92dvh] flex flex-col p-0 gap-0">
           <DialogHeader className="px-4 pt-4 pb-0 shrink-0">
             <DialogTitle className="flex items-center gap-2 text-sm">
               <Eye className="w-4 h-4 text-primary" />
