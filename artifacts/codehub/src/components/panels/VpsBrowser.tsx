@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   Folder, File, FileText, ChevronRight, ChevronDown,
-  Server, RefreshCw, Search, Loader2, Wifi,
+  Server, RefreshCw, Search, Loader2, Wifi, Terminal,
 } from "lucide-react";
 
 function getFileIcon(name: string) {
@@ -150,8 +150,14 @@ export function VpsBrowser() {
   };
 
   const handleRefresh = () => {
-    setBottomPanelTab("terminal");
-    setBottomPanelOpen(true);
+    // Desktop: open terminal in bottom panel. Mobile: switch to terminal tab.
+    const isMobile = window.innerWidth < 768;
+    if (isMobile) {
+      setActiveTab("terminal");
+    } else {
+      setBottomPanelTab("terminal");
+      setBottomPanelOpen(true);
+    }
   };
 
   const filtered = useMemo(() => {

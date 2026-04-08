@@ -17,7 +17,7 @@ import {
   Select, SelectContent, SelectGroup, SelectItem,
   SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Send, Bot, User, Copy, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2, History } from "lucide-react";
+import { Send, Bot, User, Copy, Check, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2, History } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 interface AttachedMedia {
@@ -101,14 +101,41 @@ function MessageContent({ content }: { content: string }) {
           const lang = lines[0].trim();
           const code = lines.slice(1).join("\n").replace(/```$/, "").trim();
           return (
-            <pre key={i} className="bg-black/30 border border-white/10 rounded-md p-3 text-xs overflow-x-auto">
-              {lang && <div className="text-xs text-primary/60 mb-1 font-sans">{lang}</div>}
-              <code>{code}</code>
-            </pre>
+            <CodeBlock key={i} lang={lang} code={code} />
           );
         }
         return <span key={i} className="whitespace-pre-wrap">{part}</span>;
       })}
+    </div>
+  );
+}
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = React.useState(false);
+  const handleCopy = () => {
+    navigator.clipboard.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {});
+  };
+  return (
+    <div className="relative group rounded-md border border-white/10 bg-black/30 overflow-hidden">
+      {/* Header bar with lang + copy button */}
+      <div className="flex items-center justify-between px-3 py-1 border-b border-white/10 bg-white/5">
+        <span className="text-[10px] text-primary/60 font-sans font-medium uppercase tracking-wider">
+          {lang || "code"}
+        </span>
+        <button
+          onClick={handleCopy}
+          className="flex items-center gap-1 text-[10px] text-white/50 hover:text-white/90 transition-colors px-1.5 py-0.5 rounded hover:bg-white/10 active:bg-white/20"
+          title="Copy code"
+        >
+          {copied
+            ? <><Check className="w-3 h-3 text-emerald-400" /><span className="text-emerald-400">Copied</span></>
+            : <><Copy className="w-3 h-3" /><span>Copy</span></>}
+        </button>
+      </div>
+      <pre className="p-3 text-xs overflow-x-auto"><code>{code}</code></pre>
     </div>
   );
 }

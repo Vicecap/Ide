@@ -134,6 +134,39 @@ router.post("/chat", async (req, res): Promise<void> => {
 
   const { model, message, sessionId, systemPrompt, codeContext, images, mode } = parsed.data;
 
+  // --- Auto-fetch any URLs mentioned in the message so the AI can analyse them ---
+  const urlMatches = [...new Set(
+    (message.match(/https?:\/\/[^\s"'<>)`]+/g) ?? []).map(u => u.replace(/[.,;:!?]+$/, ""))
+  )].slice(0, 3); // max 3 URLs per message
+
+  let urlContext = "";
+  if (urlMatches.length > 0) {
+    const fetched = await Promise.allSettled(
+      urlMatches.map(async (url) => {
+        const resp = await fetch(url, {
+          headers: { "User-Agent": "CodeHub/1.0", Accept: "application/json, text/plain, */*" },
+          signal: AbortSignal.timeout(7000),
+          redirect: "follow",
+        });
+        const ct = resp.headers.get("content-type") ?? "";
+        let body = await resp.text();
+        // Trim very long responses
+        if (body.length > 4000) body = body.slice(0, 4000) + "\n… [truncated]";
+        return { url, status: resp.status, ct, body };
+      })
+    );
+    const parts: string[] = [];
+    for (const r of fetched) {
+      if (r.status === "fulfilled") {
+        parts.push(`URL: ${r.value.url}\nHTTP: ${r.value.status}  Content-Type: ${r.value.ct}\n---\n${r.value.body}`);
+      } else {
+        const u = urlMatches[fetched.indexOf(r)];
+        parts.push(`URL: ${u}\nError: ${String((r as PromiseRejectedResult).reason)}`);
+      }
+    }
+    urlContext = parts.join("\n\n===\n\n");
+  }
+
   let dbSessionId: number | null = null;
   const userContent = message + (images?.length ? ` [${images.length} image(s) attached]` : "");
 
@@ -144,11 +177,15 @@ router.post("/chat", async (req, res): Promise<void> => {
       .values({ sessionId: dbSessionId, role: "user", content: userContent });
   }
 
-  const systemMsg = systemPrompt
-    ? systemPrompt + (codeContext ? `\n\nCode context:\n\`\`\`\n${codeContext}\n\`\`\`` : "")
-    : codeContext
-    ? `You are an expert coding assistant. The user is working with this code:\n\`\`\`\n${codeContext}\n\`\`\``
+  const baseSystem = systemPrompt
+    ? systemPrompt
     : "You are an expert coding assistant. Help the user write, debug, and understand code.";
+
+  const systemMsg = [
+    baseSystem,
+    codeContext ? `\n\nCode context:\n\`\`\`\n${codeContext}\n\`\`\`` : "",
+    urlContext ? `\n\nFetched URL content (live data retrieved right now):\n\n${urlContext}` : "",
+  ].join("");
 
   // Load conversation history so the AI has full context
   const historyMessages: { role: "user" | "assistant"; content: string }[] = [];

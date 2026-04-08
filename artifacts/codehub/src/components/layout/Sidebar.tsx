@@ -11,7 +11,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { AiDropdown } from "@/components/AiDropdown";
 import { GitHubPanel } from "@/components/panels/GitHubPanel";
 import { VpsBrowser } from "@/components/panels/VpsBrowser";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 function getFileIcon(name: string) {
   if (name.endsWith(".ts") || name.endsWith(".tsx")) return <FileText className="w-4 h-4 text-blue-400" />;
@@ -136,46 +135,31 @@ export function Sidebar() {
 
   return (
     <div className="w-full md:w-64 md:border-r border-border bg-sidebar flex flex-col h-full">
-      {/* Tab selector */}
+      {/* Tab selector — no Tooltip on touch devices (causes sticky tooltips on mobile) */}
       <div className="flex border-b border-border">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "explorer" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-              onClick={() => setSidebarTab("explorer")}
-            >
-              <FolderTree className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Explorer</span>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">File Explorer</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "github" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-              onClick={() => setSidebarTab("github")}
-            >
-              <Github className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">GitHub</span>
-              {githubConnected && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">GitHub Repositories</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "vps" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-              onClick={() => setSidebarTab("vps")}
-            >
-              <Server className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">VPS</span>
-              {vpsConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">VPS File Browser</TooltipContent>
-        </Tooltip>
+        <button
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "explorer" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          onClick={() => setSidebarTab("explorer")}
+        >
+          <FolderTree className="w-3.5 h-3.5" />
+          <span>Explorer</span>
+        </button>
+        <button
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "github" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          onClick={() => setSidebarTab("github")}
+        >
+          <Github className="w-3.5 h-3.5" />
+          <span>GitHub</span>
+          {githubConnected && <span className="w-1.5 h-1.5 rounded-full bg-green-500" />}
+        </button>
+        <button
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium transition-colors border-b-2 ${sidebarTab === "vps" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          onClick={() => setSidebarTab("vps")}
+        >
+          <Server className="w-3.5 h-3.5" />
+          <span>VPS</span>
+          {vpsConnected && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+        </button>
       </div>
 
       {sidebarTab === "explorer" ? (
