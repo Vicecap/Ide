@@ -101,7 +101,7 @@ export function TopBar() {
   const currentFileName = aiFileContextPath?.split("/").pop();
 
   return (
-<header className="h-12 border-b border-border bg-card flex items-center justify-between px-3 shrink-0 gap-2 overflow-hidden">
+<header className="h-12 border-b border-border bg-card flex items-center justify-between px-3 shrink-0 gap-2 relative">
       {/* Logo */}
       <div className="flex items-center gap-1.5 text-primary font-bold text-base tracking-tight shrink-0">
         <Code2 className="w-4 h-4" />

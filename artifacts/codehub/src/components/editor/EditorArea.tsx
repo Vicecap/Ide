@@ -263,6 +263,8 @@ export function EditorArea() {
     catch { return "/"; }
   });
   const [iframeReloadKey, setIframeReloadKey] = useState(0);
+  const [previewInteractive, setPreviewInteractive] = useState(false);
+  const [liveBrowserInteractive, setLiveBrowserInteractive] = useState(false);
   const [apiMethod, setApiMethod] = useState("GET");
   const [apiPath, setApiPath] = useState("/api/");
   const [apiHeaders, setApiHeaders] = useState('{"Content-Type": "application/json"}');
@@ -655,14 +657,37 @@ export function EditorArea() {
                 </div>
                 {/* Render */}
                 {canPreviewFile ? (
-                  <div className="flex-1 bg-white overflow-hidden">
-                    <iframe
-                      key={srcdocKey}
-                      srcDoc={buildSrcdoc(fileLang, localContent)}
-                      className="w-full h-full border-none"
-                      title="File Preview"
-                      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
-                    />
+                  <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                    {/* Interactive mode banner — lives above the iframe so iOS touch reaches it */}
+                    {previewInteractive && (
+                      <div className="flex items-center justify-between bg-blue-500/15 border-b border-blue-500/25 px-3 py-1 shrink-0">
+                        <span className="text-[11px] text-blue-400">Interacting with preview</span>
+                        <button
+                          className="text-[11px] text-blue-300 hover:text-blue-100 px-2 py-0.5 rounded hover:bg-blue-500/20 transition-colors"
+                          onClick={() => setPreviewInteractive(false)}
+                        >✕ Exit</button>
+                      </div>
+                    )}
+                    <div className="flex-1 bg-white overflow-hidden relative">
+                      <iframe
+                        key={srcdocKey}
+                        srcDoc={buildSrcdoc(fileLang, localContent)}
+                        className="w-full h-full border-none"
+                        title="File Preview"
+                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+                      />
+                      {/* Tap-to-interact guard — covers iframe so touches don't get swallowed */}
+                      {!previewInteractive && (
+                        <div
+                          className="absolute inset-0 z-10 flex items-end justify-center pb-5 cursor-pointer"
+                          onClick={() => setPreviewInteractive(true)}
+                        >
+                          <span className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full backdrop-blur-sm select-none">
+                            Tap to interact
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground p-8 text-center">
@@ -805,14 +830,35 @@ export function EditorArea() {
                   ))}
                 </div>
                 {/* Iframe */}
-                <div className="flex-1 bg-white overflow-hidden">
-                  <iframe
-                    key={iframeReloadKey}
-                    src={livePreviewUrl}
-                    className="w-full h-full border-none"
-                    title="Live Browser"
-                    sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
-                  />
+                <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                  {liveBrowserInteractive && (
+                    <div className="flex items-center justify-between bg-blue-500/15 border-b border-blue-500/25 px-3 py-1 shrink-0">
+                      <span className="text-[11px] text-blue-400">Interacting with browser</span>
+                      <button
+                        className="text-[11px] text-blue-300 hover:text-blue-100 px-2 py-0.5 rounded hover:bg-blue-500/20 transition-colors"
+                        onClick={() => setLiveBrowserInteractive(false)}
+                      >✕ Exit</button>
+                    </div>
+                  )}
+                  <div className="flex-1 bg-white overflow-hidden relative">
+                    <iframe
+                      key={iframeReloadKey}
+                      src={livePreviewUrl}
+                      className="w-full h-full border-none"
+                      title="Live Browser"
+                      sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-pointer-lock"
+                    />
+                    {!liveBrowserInteractive && (
+                      <div
+                        className="absolute inset-0 z-10 flex items-end justify-center pb-5 cursor-pointer"
+                        onClick={() => setLiveBrowserInteractive(true)}
+                      >
+                        <span className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full backdrop-blur-sm select-none">
+                          Tap to interact
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
