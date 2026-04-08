@@ -88,38 +88,38 @@ async function listVpsFiles(
   ws: WebSocket
 ) {
   try {
-    // List common project dirs
+    // Single-pass: print path + type (f=file, d=dir) tab-separated.
+    // Scan from / but prune virtual/system filesystems so we see real project files.
     const raw = await sshExec(
       sshClient,
-      "find /root /home /var/www /opt /srv 2>/dev/null -maxdepth 6 \\( -type f -o -type d \\) | sort | head -2000",
-      1_000_000
+      [
+        "find /",
+        "\\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /snap -o -path /boot -o -path /lost+found \\)",
+        "-prune -o",
+        "\\( -type f -o -type d \\)",
+        "-maxdepth 8",
+        "-printf '%p\\t%y\\n'",
+        "2>/dev/null",
+        "| head -4000",
+      ].join(" "),
+      2_000_000
     );
-    const lines = raw.trim().split("\n").filter(Boolean);
 
     interface VpsFile { path: string; name: string; isDir: boolean }
     const files: VpsFile[] = [];
 
-    for (const line of lines) {
-      const name = line.split("/").pop() || line;
-      // Determine if directory heuristically — we check if path ends with / or no extension
-      // Actually we need to know. Let's use a separate find for dirs.
-      files.push({ path: line, name, isDir: false });
+    for (const line of raw.trim().split("\n")) {
+      if (!line.trim()) continue;
+      const tab = line.lastIndexOf("\t");
+      if (tab === -1) continue;
+      const path = line.slice(0, tab).trim();
+      const typ = line.slice(tab + 1).trim();
+      if (!path || path === "/") continue;
+      const name = path.split("/").pop() || path;
+      files.push({ path, name, isDir: typ === "d" });
     }
 
-    // Also get dirs
-    const dirsRaw = await sshExec(
-      sshClient,
-      "find /root /home /var/www /opt /srv 2>/dev/null -maxdepth 6 -type d | sort | head -500",
-      500_000
-    );
-    const dirs = new Set(dirsRaw.trim().split("\n").filter(Boolean));
-
-    const finalFiles: VpsFile[] = files.map((f) => ({
-      ...f,
-      isDir: dirs.has(f.path),
-    }));
-
-    send(ws, { type: MSG.VPS_FILES, files: finalFiles });
+    send(ws, { type: MSG.VPS_FILES, files });
   } catch (err) {
     sendError(ws, `Failed to list VPS files: ${String(err)}`);
   }
