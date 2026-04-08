@@ -150,7 +150,7 @@ export function TopBar() {
               <Menu className="w-4 h-4" />
             </Button>
           </SheetTrigger>
-          <SheetContent side="right" className="w-[min(calc(100vw-3rem),360px)] p-5">
+          <SheetContent side="right" className="w-full p-5">
             <div className="flex flex-col gap-5 py-2">
               <div className="font-semibold text-base">GitHub</div>
               <Button
