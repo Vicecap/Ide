@@ -227,32 +227,52 @@ export function handleTerminalWs(ws: WebSocket, _req: IncomingMessage) {
             finish(prompts.map(() => password ?? ""));
           });
 
+          // Build auth methods list — try all available methods in sequence
+          const authMethods: string[] = [];
+          if (privateKey) authMethods.push("publickey");
+          if (password) {
+            authMethods.push("password");
+            authMethods.push("keyboard-interactive");
+          }
+          if (authMethods.length === 0) authMethods.push("keyboard-interactive");
+
           const cfg: import("ssh2").ConnectConfig = {
-            host, port: p, username, readyTimeout: 25000,
+            host, port: p, username, readyTimeout: 30000,
             tryKeyboard: true,
             // Accept any host key — avoids "host key verification failed" on first connect
             hostVerifier: () => true,
+            // Try all methods in explicit order for maximum VPS compatibility
+            authHandler: authMethods,
             // Support broad range of algorithms for compatibility with all VPS distros
             algorithms: {
               kex: [
                 "curve25519-sha256", "curve25519-sha256@libssh.org",
                 "ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
                 "diffie-hellman-group-exchange-sha256", "diffie-hellman-group14-sha256",
-                "diffie-hellman-group14-sha1",
+                "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1",
+                "diffie-hellman-group1-sha1",
               ],
               cipher: [
                 "aes128-gcm@openssh.com", "aes256-gcm@openssh.com",
                 "aes256-ctr", "aes192-ctr", "aes128-ctr",
+                "aes256-cbc", "aes192-cbc", "aes128-cbc",
+                "3des-cbc",
               ],
               serverHostKey: [
                 "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
                 "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa",
+                "ssh-dss",
               ],
-              hmac: ["hmac-sha2-256", "hmac-sha2-512", "hmac-sha1"],
+              hmac: [
+                "hmac-sha2-256", "hmac-sha2-512", "hmac-sha1",
+                "hmac-sha2-256-etm@openssh.com", "hmac-sha2-512-etm@openssh.com",
+                "hmac-sha1-etm@openssh.com",
+              ],
             },
           };
+          // Set credentials — both can coexist; ssh2 tries them in authHandler order
+          if (password) cfg.password = password;
           if (privateKey) cfg.privateKey = privateKey;
-          else if (password) cfg.password = password;
 
           sshClient.connect(cfg);
         });

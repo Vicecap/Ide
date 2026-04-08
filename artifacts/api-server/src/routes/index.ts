@@ -9,6 +9,7 @@ import githubRouter from "./github";
 import generateRouter from "./generate";
 import vpsRouter from "./vps";
 import adminRouter from "./admin";
+import localFilesRouter from "./local-files";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(githubRouter);
 router.use(generateRouter);
 router.use(vpsRouter);
 router.use("/admin", adminRouter);
+router.use(localFilesRouter);
 
 export default router;

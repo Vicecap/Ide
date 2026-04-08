@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { AiDropdown } from "@/components/AiDropdown";
 import { GitHubPanel } from "@/components/panels/GitHubPanel";
 import { VpsBrowser } from "@/components/panels/VpsBrowser";
+import { LocalBrowser } from "@/components/panels/LocalBrowser";
 
 function getFileIcon(name: string) {
   if (name.endsWith(".ts") || name.endsWith(".tsx")) return <FileText className="w-4 h-4 text-blue-400" />;
@@ -246,7 +247,24 @@ return (
       ) : sidebarTab === "github" ? (
         <GitHubPanel />
       ) : (
-        <VpsBrowser />
+        /* VPS tab — split: Local on top, VPS files on bottom */
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          {/* Local runner@localhost — always shown */}
+          <div className="flex flex-col" style={{ height: "45%" }}>
+            <LocalBrowser />
+          </div>
+
+          {/* Divider */}
+          <div className="flex items-center gap-2 px-3 py-1 bg-[#0d1117] border-y border-white/10 shrink-0">
+            <Server className="w-3 h-3 text-emerald-400 shrink-0" />
+            <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wide">VPS Files</span>
+          </div>
+
+          {/* VPS browser — shown when connected */}
+          <div className="flex flex-col flex-1 min-h-0">
+            <VpsBrowser />
+          </div>
+        </div>
       )}
     </div>
   );
