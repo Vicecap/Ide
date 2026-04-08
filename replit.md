@@ -1,6 +1,6 @@
 # CodeHub — AI Coding Studio
 
-A VS Code-style advanced coding hub with AI chat, Monaco editor, file manager, database explorer, SSH terminal, and deploy panel. Optimized for both desktop and mobile.
+A VS Code-style advanced coding hub with AI chat, Monaco editor, file manager, database explorer, SSH terminal, deploy panel, and live embedded browser. Fully optimized for both desktop and mobile.
 
 ## Architecture
 
@@ -20,7 +20,7 @@ scripts/            → Post-merge setup scripts
 
 ### Tech Stack
 - **Frontend**: React 18, Vite, TailwindCSS, shadcn/ui, Zustand, Monaco Editor, xterm.js
-- **Backend**: Express.js, Fastify-style logging (pino), WebSocket (ws), ssh2
+- **Backend**: Express.js, pino logging, WebSocket (ws), ssh2
 - **Database**: PostgreSQL via Drizzle ORM
 - **AI**: External API at `http://145.223.69.146:3016` — 43 models across groq/cerebras/qwen providers
 - **State**: Zustand store at `artifacts/codehub/src/store/workspace.ts`
@@ -35,15 +35,32 @@ scripts/            → Post-merge setup scripts
 - **Image/video upload**: paperclip button → FileReader → base64 → sent to AI
 - **Image generation**: wand button (🪄) → POST `/api/generate/image` → shows CDN image in chat input area
 - Session history stored in PostgreSQL; `[REASONING]...[/REASONING]` prefix stores thinking content
-- Code blocks in AI responses rendered with syntax highlighting
+- **URL auto-fetching**: server detects up to 3 URLs in messages, fetches content (7s timeout, 4000 char limit), injects as context before calling AI
+- **Clickable links**: URLs in AI responses render as tappable cyan `<a>` links (via `TextWithLinks` component), trailing punctuation stripped
 - Model health tracking: green/amber/grey dots in model picker (live, updated per request)
-- Error responses detected and shown as amber warning card instead of confusing generic text
+- Error responses detected and shown as amber warning card
+- Auto-title sessions on first exchange (≤60 chars); PATCH rename endpoint
+
+### Code Block Actions (in AI chat responses)
+- **Copy button** — copies code with 1.5s "Copied" feedback
+- **Preview button** (HTML/CSS/JS/TS/JSX/TSX/SVG only) — opens an 88dvh dialog with:
+  - **HTML**: rendered directly in sandboxed iframe
+  - **CSS**: injected into sample page with headings, paragraphs, buttons
+  - **JS/TS/JSX/TSX**: executed in sandboxed iframe; `console.log` output captured and displayed
+  - **SVG**: centered on light-grey background
+  - **Open** button → `URL.createObjectURL(Blob)` → opens in new tab for full interaction
 
 ### Monaco Editor
 - Full VS Code-style code editor with syntax highlighting
 - Files stored in PostgreSQL `files` table
 - AI inline assistant triggered via toolbar or text selection
 - Auto-save on change
+
+### Preview & API Tester (editor toolbar eye button)
+- **Live Browser tab**: full embedded browser with browser-chrome URL bar, reload, new-tab buttons, quick presets (This App, /api/, localhost:3000/8080/5173). URL persisted to localStorage as `codehub_preview_url`. Uses `<iframe>` with broad sandbox.
+- **API Tester tab**: method selector, path, headers (JSON), body, response with status + timing
+- **External URL tab**: open any URL in a new tab
+- Dialog is `w-[calc(100vw-1rem)] h-[92dvh]` — almost full-screen on mobile and desktop
 
 ### GitHub Integration (`/api/github/*`)
 - Uses `GITHUB_PERSONAL_ACCESS_TOKEN` secret
@@ -53,16 +70,14 @@ scripts/            → Post-merge setup scripts
 
 ### SSH Terminal (`/api/terminal` WebSocket)
 - WebSocket server at `/api/terminal`
-- Local bash shell spawned on connect with `--login` for full environment
-- SSH to VPS via password or private key (ssh2 package)
-- **VPS file browser**: after SSH, backend runs `find` on common dirs (`/root`, `/home`, `/var/www`, `/opt`, `/srv`)
-  - Results sent as `{ type: "vps_files", files: VpsFile[] }` over WebSocket
-  - Appears in sidebar under the **VPS tab** with a searchable tree view
-  - Click any file → WebSocket message `vps_read_file` → backend `cat`s file → `vps_file_content` response
-  - File opens in Monaco with a server icon on the tab; AI immediately gets the content as context
+- Local bash shell spawned with `script -q -e -c "bash --login" /dev/null` for proper PTY
+- SSH to VPS via password or private key (ssh2 package); `tryKeyboard: true`, `hostVerifier: () => true`, `readyTimeout: 25000`
+- **VPS file browser**: single-pass `find / ... -maxdepth 8 -printf '%p\t%y\n'` pruning `/proc /sys /dev /run /snap /boot`; results as `{ type: "vps_files", files: VpsFile[] }` via WebSocket
+  - Appears in sidebar under **VPS tab** with searchable tree view
+  - Click any file → `vps_read_file` → backend `cat`s → `vps_file_content` response
+  - File opens in Monaco with server icon; AI gets content as context automatically
   - Save (Ctrl+S) sends `vps_write_file` → backend writes via heredoc SSH exec
-- VPS state stored in Zustand: `vpsConnected`, `vpsHost`, `vpsFiles`, `vpsFileContents`, `vpsSendMessage`
-- FolderTree button in terminal toolbar switches sidebar to VPS tab
+- `killedForSsh = true` before SSH handoff prevents WS close being treated as session end
 
 ### File System
 - Virtual filesystem stored in PostgreSQL `files` table
@@ -73,12 +88,12 @@ scripts/            → Post-merge setup scripts
 
 Base URL: `http://145.223.69.146:3016`
 
-| Feature | Endpoint |
-|---------|----------|
-| Models | `GET /models` |
-| Chat | `POST /chat/completions` |
-| Image Gen | `POST /images/generations` |
-| Video Gen | `POST /videos/generations` |
+| Feature   | Endpoint                  |
+|-----------|---------------------------|
+| Models    | `GET /models`             |
+| Chat      | `POST /chat/completions`  |
+| Image Gen | `POST /images/generations`|
+| Video Gen | `POST /videos/generations`|
 
 ### Chat (`/chat/completions`)
 - Body: `{ model, messages, mode? }` — `mode` is one of `thinking`, `code`, `search`
@@ -92,11 +107,11 @@ Base URL: `http://145.223.69.146:3016`
 
 ### Video Generation (`/videos/generations`)
 - Body: `{ prompt, model="qwen-video" }`
-- Slow / may timeout; response TBD
+- Response TBD; may be slow / timeout
 
 ### AI Modes
 - `thinking` — deep reasoning (returns `reasoning` field)
-- `code` — coding-focused tools
+- `code` — coding-focused
 - `search` — web search augmented
 
 ## Database Schema
@@ -133,6 +148,16 @@ Mobile uses a bottom navigation bar with 6 tabs:
 
 Desktop uses a split layout: sidebar (left) + editor (center) + collapsible bottom panel (AI/Terminal/DB/Deploy).
 
+### Mobile Optimizations
+- Bottom nav always visible; Android Back button navigates to previous tab via `history.pushState`
+- Chat + Terminal panels **always mounted** (CSS `hidden` toggle) so session/scroll state survives tab switches
+- SSH dialog: `w-[calc(100vw-2rem)] max-h-[85dvh]`, inputs `h-10 text-sm font-medium fontSize:16px` (prevents iOS zoom), buttons `h-11 text-base`
+- GitHub sheet: `w-[min(calc(100vw-3rem),360px)]` — nearly full-width on phones
+- Sidebar uses `absolute inset-0` on mobile (fills `relative` parent without CSS % height issues); `md:static md:w-64` on desktop
+- All `<input>` and `<textarea>` elements have `style={{ fontSize: "16px" }}` to prevent iOS auto-zoom
+- Shadcn `DialogContent` / `AlertDialogContent` base classes changed from `max-w-lg` → `sm:max-w-lg` so mobile dialogs use full-width classes without fighting the base
+- File creation dialog: `w-[calc(100vw-2rem)] sm:max-w-sm`
+
 ## State Management (Zustand)
 
 `artifacts/codehub/src/store/workspace.ts` manages:
@@ -146,10 +171,13 @@ Desktop uses a split layout: sidebar (left) + editor (center) + collapsible bott
 - Sidebar tab (explorer/github/vps)
 - VPS connection state and file tree
 
-## Important Notes
+## Important Implementation Notes
 
-- The external chat API returns **plain text** (`text/plain` content type), not JSON
-- The `db` object from `@workspace/db` is the Drizzle instance — not `pool`
-- GitHub import backend saves to DB directly; frontend just invalidates cache
-- WebSocket terminal spawns bash with `--login` flag for full environment
+- The external chat API returns **plain text** (`text/plain`), not JSON
+- `db` from `@workspace/db` is the Drizzle instance — not `pool`
+- GitHub import backend saves to DB directly; frontend invalidates cache
+- WebSocket terminal spawns bash with `--login` for full environment
 - ssh2 optional native crypto binding may fail — pure JS fallback works fine
+- Chat sessions returned in DESC order (most recent first)
+- Persist key: `'codehub-workspace'` in localStorage; `partialize` excludes VPS functions/state
+- `livePreviewUrl` persisted to localStorage as `codehub_preview_url`

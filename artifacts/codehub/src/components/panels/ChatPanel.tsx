@@ -17,8 +17,9 @@ import {
   Select, SelectContent, SelectGroup, SelectItem,
   SelectLabel, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Send, Bot, User, Copy, Check, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2, History } from "lucide-react";
+import { Send, Bot, User, Copy, Check, Plus, MessageSquare, FileCode, X, Paperclip, ImageIcon, Video, Brain, Code2, Search, Wand2, ChevronDown, ChevronRight, Trash2, History, Eye, ExternalLink } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface AttachedMedia {
   dataUrl: string;   // base64 data URL
@@ -134,33 +135,114 @@ function TextWithLinks({ text }: { text: string }) {
   return <>{nodes}</>;
 }
 
+/** Languages that can be meaningfully rendered in an iframe */
+const PREVIEWABLE = new Set(["html", "css", "javascript", "js", "jsx", "ts", "tsx", "typescript", "svg"]);
+
+/** Build an HTML srcdoc string from a code block so it renders in an iframe */
+function buildSrcdoc(lang: string, code: string): string {
+  const l = lang.toLowerCase();
+  if (l === "svg") {
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f5f5f5}</style></head><body>${code}</body></html>`;
+  }
+  if (l === "css") {
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:24px;font-family:system-ui,sans-serif;background:#fff;color:#111}${code}</style></head><body><h1>Heading</h1><p>Paragraph text for CSS preview.</p><button>Button</button>&nbsp;<input placeholder="Input field"><br><br><a href="#">Anchor link</a><ul><li>List item 1</li><li>List item 2</li></ul></body></html>`;
+  }
+  if (["js", "jsx", "ts", "tsx", "javascript", "typescript"].includes(l)) {
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:16px;font-family:monospace;font-size:13px;background:#1e1e2e;color:#cdd6f4}#out{white-space:pre-wrap;padding:8px;border:1px solid #313244;border-radius:6px;min-height:48px}</style></head><body><div id="out"></div><script>const _l=console.log.bind(console);console.log=(...a)=>{const el=document.getElementById('out');el.textContent+=a.map(x=>{try{return JSON.stringify(x,null,2)}catch{return String(x)}}).join(' ')+'\\n';_l(...a)};try{${code}}catch(e){document.getElementById('out').textContent='\\u274c '+e.message}</script></body></html>`;
+  }
+  // HTML (and fallback)
+  return code;
+}
+
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = React.useState(false);
+  const [showPreview, setShowPreview] = React.useState(false);
+  const canPreview = PREVIEWABLE.has(lang.toLowerCase()) || lang === "";
+
   const handleCopy = () => {
     navigator.clipboard.writeText(code).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     }).catch(() => {});
   };
+
+  const srcdoc = React.useMemo(() => showPreview ? buildSrcdoc(lang, code) : "", [showPreview, lang, code]);
+
   return (
-    <div className="relative group rounded-md border border-white/10 bg-black/30 overflow-hidden">
-      {/* Header bar with lang + copy button */}
-      <div className="flex items-center justify-between px-3 py-1 border-b border-white/10 bg-white/5">
-        <span className="text-[10px] text-primary/60 font-sans font-medium uppercase tracking-wider">
-          {lang || "code"}
-        </span>
-        <button
-          onClick={handleCopy}
-          className="flex items-center gap-1 text-[10px] text-white/50 hover:text-white/90 transition-colors px-1.5 py-0.5 rounded hover:bg-white/10 active:bg-white/20"
-          title="Copy code"
-        >
-          {copied
-            ? <><Check className="w-3 h-3 text-emerald-400" /><span className="text-emerald-400">Copied</span></>
-            : <><Copy className="w-3 h-3" /><span>Copy</span></>}
-        </button>
+    <>
+      <div className="relative group rounded-md border border-white/10 bg-black/30 overflow-hidden">
+        {/* Header bar */}
+        <div className="flex items-center justify-between px-3 py-1 border-b border-white/10 bg-white/5">
+          <span className="text-[10px] text-primary/60 font-sans font-medium uppercase tracking-wider">
+            {lang || "code"}
+          </span>
+          <div className="flex items-center gap-1">
+            {canPreview && (
+              <button
+                onClick={() => setShowPreview(true)}
+                className="flex items-center gap-1 text-[10px] text-white/50 hover:text-white/90 transition-colors px-1.5 py-0.5 rounded hover:bg-white/10 active:bg-white/20"
+                title="Preview code"
+              >
+                <Eye className="w-3 h-3" /><span>Preview</span>
+              </button>
+            )}
+            <button
+              onClick={handleCopy}
+              className="flex items-center gap-1 text-[10px] text-white/50 hover:text-white/90 transition-colors px-1.5 py-0.5 rounded hover:bg-white/10 active:bg-white/20"
+              title="Copy code"
+            >
+              {copied
+                ? <><Check className="w-3 h-3 text-emerald-400" /><span className="text-emerald-400">Copied</span></>
+                : <><Copy className="w-3 h-3" /><span>Copy</span></>}
+            </button>
+          </div>
+        </div>
+        <pre className="p-3 text-xs overflow-x-auto"><code>{code}</code></pre>
       </div>
-      <pre className="p-3 text-xs overflow-x-auto"><code>{code}</code></pre>
-    </div>
+
+      {/* Preview dialog */}
+      <Dialog open={showPreview} onOpenChange={setShowPreview}>
+        <DialogContent className="w-[calc(100vw-1rem)] sm:max-w-4xl h-[88dvh] flex flex-col p-0 gap-0">
+          <DialogHeader className="flex flex-row items-center justify-between px-4 py-2.5 border-b border-border shrink-0">
+            <DialogTitle className="text-sm font-medium flex items-center gap-2">
+              <Eye className="w-4 h-4 text-primary" />
+              Preview — <span className="text-primary font-mono">{lang || "html"}</span>
+            </DialogTitle>
+            <div className="flex items-center gap-1 mr-7">
+              <button
+                onClick={handleCopy}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-accent transition-colors"
+                title="Copy code"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? "Copied" : "Copy"}
+              </button>
+              <button
+                onClick={() => {
+                  const blob = new Blob([srcdoc], { type: "text/html" });
+                  const url = URL.createObjectURL(blob);
+                  window.open(url, "_blank");
+                  setTimeout(() => URL.revokeObjectURL(url), 5000);
+                }}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-accent transition-colors"
+                title="Open in new tab"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open
+              </button>
+            </div>
+          </DialogHeader>
+          <div className="flex-1 bg-white overflow-hidden">
+            <iframe
+              srcDoc={srcdoc}
+              className="w-full h-full border-none"
+              title="Code Preview"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
