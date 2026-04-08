@@ -28,3 +28,8 @@ timeoutMs = 20000
 [nix]
 channel = "stable-25_05"
 packages = ["nano"]
+
+[userenv]
+
+[userenv.shared]
+ADMIN_SECRET = "0f77f4a49ad686d2892c9a3bada339dc517fe7ea81930aff"

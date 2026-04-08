@@ -8,6 +8,7 @@ import deployRouter from "./deploy";
 import githubRouter from "./github";
 import generateRouter from "./generate";
 import vpsRouter from "./vps";
+import adminRouter from "./admin";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use(deployRouter);
 router.use(githubRouter);
 router.use(generateRouter);
 router.use(vpsRouter);
+router.use("/admin", adminRouter);
 
 export default router;

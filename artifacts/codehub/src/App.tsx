@@ -8,6 +8,7 @@ import NotFound from "@/pages/not-found";
 import Workspace from "@/pages/workspace";
 import LandingPage from "@/pages/landing";
 import BillingPage from "@/pages/billing";
+import AdminPage from "@/pages/admin";
 
 const queryClient = new QueryClient();
 
@@ -129,6 +130,7 @@ function ClerkProviderWithRoutes() {
             <Route path="/sign-up/*?" component={SignUpPage} />
             <Route path="/workspace" component={WorkspaceRoute} />
             <Route path="/billing" component={BillingPage} />
+            <Route path="/admin" component={AdminPage} />
             <Route component={NotFound} />
           </Switch>
           <Toaster />
