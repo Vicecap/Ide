@@ -140,10 +140,38 @@
   --sidebar-ring: 217.2 91.2% 59.8%;
 }
 
+/* Full-screen lock: prevents Radix scroll-lock from repositioning body/html on mobile */
+html {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+body {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  /* Block react-remove-scroll from applying position:fixed to body */
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+}
+
+#root {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 @layer base {
   * {
     @apply border-border;
   }
+
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }
